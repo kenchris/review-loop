@@ -7,9 +7,12 @@
 # With --archive: exports the tip as a plain tree with no git history (stricter: the reviewer cannot look at later commits), plus
 #   range.diff (the patch of the range), changed-files.txt, _skill/ (the review skill's text and class list, to read from inside
 #   the tree), and _sweep-hits.txt (the mechanical sweeps over the range, every hit listed).
-# Either way <dest> has no evals directory, and a REVIEW.md: the repository's current one (or $REVIEW_FILE, for a REVIEW.md kept
-# elsewhere) with every line removed that carries the tag "case:<id>", or "case:<group>" for a group the case lists on its
+# Either way <dest> has no evals directory, and a REVIEW.md: today's rules for the case's range (review-rules.sh: the root
+# REVIEW.md or $REVIEW_FILE, then every directory's REVIEW.md on the way to a changed file, from the checkout and from
+# $REVIEW_TREE) with every line removed that carries the tag "case:<id>", or "case:<group>" for a group the case lists on its
 # "Groups:" line (a line the repo wrote down because of that very change, or of its round, would give the answer away).
+# A worktree also gets an empty .review-loop/, so review-loop run inside it does not fall back to the main checkout's private
+# folder (and its evals).
 # Prints the instructions to hand to the reviewer.
 # Remove a worktree afterwards with: git worktree remove --force <dest>   (an archive is just a directory)
 set -eu
@@ -36,19 +39,20 @@ if [ "$archive" -eq 1 ]; then
   cp "$here/../../pre-pr-review/SKILL.md" "$dest/_skill/SKILL.md"
   cp "$here/../../pre-pr-review/references/classes.md" "$dest/_skill/classes.md"
   sweeps=("$here/../../pre-pr-review/scripts/sweeps/"*.sweeps)
-  [ -f "$top/REVIEW.sweeps" ] && sweeps+=("$top/REVIEW.sweeps")
-  [ -n "${REVIEW_SWEEPS:-}" ] && [ -f "$REVIEW_SWEEPS" ] && sweeps+=("$REVIEW_SWEEPS")
+  own="${REVIEW_SWEEPS:-$top/REVIEW.sweeps}"
+  [ -f "$own" ] && sweeps+=("$own")
   DIFF_SWEEPS_MAX=0 bash "$here/../../pre-pr-review/scripts/diff-sweeps.sh" "$base" "$tip" "${sweeps[@]}" > "$dest/_sweep-hits.txt" 2>&1 || true
 else
   git worktree add -q --detach "$dest" "$tip"
+  mkdir -p "$dest/.review-loop"
 fi
 rm -rf "$dest/evals"
 
-# The repo's REVIEW.md of today (or $REVIEW_FILE) is what the reviewer would have now, so that is the one it gets: an old tip has none,
-# or an older one. Lines tagged with this case, or a group of it, are left out.
-review_file="${REVIEW_FILE:-$top/REVIEW.md}"
-if [ -f "$review_file" ]; then
-  cp "$review_file" "$dest/REVIEW.md"
+# Today's rules are what the reviewer would have now, so those are what it gets: an old tip has none, or older ones. Lines tagged
+# with this case, or a group of it, are left out.
+bash "$here/../../pre-pr-review/scripts/review-rules.sh" "$base" "$tip" > "$dest/REVIEW.md.all" || { rm -f "$dest/REVIEW.md.all"; exit 2; }
+if [ -s "$dest/REVIEW.md.all" ]; then
+  mv "$dest/REVIEW.md.all" "$dest/REVIEW.md"
   dropped=0
   for tag in "$id" $groups; do
     n="$(grep -c "case:$tag\([^A-Za-z0-9._-]\|\$\)" "$dest/REVIEW.md" || true)"
@@ -56,10 +60,10 @@ if [ -f "$review_file" ]; then
     grep -v "case:$tag\([^A-Za-z0-9._-]\|\$\)" "$dest/REVIEW.md" > "$dest/REVIEW.md.blind" || true
     mv "$dest/REVIEW.md.blind" "$dest/REVIEW.md"
   done
-  echo "REVIEW.md: $dropped line(s) left out (tags: $id $groups)" >&2
+  echo "REVIEW.md: $(bash "$here/../../pre-pr-review/scripts/review-rules.sh" files "$base" "$tip" | wc -l | tr -d ' ') rule file(s) merged, $dropped line(s) left out (tags: $id $groups)" >&2
 else
-  rm -f "$dest/REVIEW.md"
-  echo "no REVIEW.md ($review_file): the reviewer gets the skills only" >&2
+  rm -f "$dest/REVIEW.md.all" "$dest/REVIEW.md"
+  echo "no REVIEW.md applies to the range: the reviewer gets the skills only" >&2
 fi
 
 cat <<EOF

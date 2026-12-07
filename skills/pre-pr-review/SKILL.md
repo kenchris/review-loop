@@ -9,7 +9,7 @@ argument-hint: "[PR number | branch | base..head | 'stack'] [multipass] [--fix]"
 
 A good reviewer reads every changed hunk with the code around it and reports one problem per comment, each saying what input or state makes it wrong. Most of what such a reviewer finds is not style: it is validation gaps, error paths that report success, state reset in one place and not another, and claims (comments, docs, tests) that the code does not back. This skill makes you do that pass first, and keeps it from running forever.
 
-If the repo has a `REVIEW.md`, read it first (a repository can keep it outside the tree: `review-loop doctor` prints the path in use, see `docs/private-setup.md`): what counts as a failure there, which paths guard something, what to ignore, its conventions, and the finding classes its reviewers have raised before. `references/classes.md` lists classes that recur across projects; use both as lenses.
+Read the repo's review rules first: `review-loop rules <base> <head>` prints the root `REVIEW.md` and then the `REVIEW.md` of every directory on the way to a changed file, deepest last (a deeper file wins where two disagree). They may live outside the tree, in a hidden `.review-loop/` folder or elsewhere: the command finds them, and `review-loop doctor` shows where (see `docs/private-setup.md`). Without the command, read the root `REVIEW.md` and any `REVIEW.md` in the directories the change touches. The rules say what counts as a failure there, which paths guard something, what to ignore, its conventions, and the finding classes its reviewers have raised before. `references/classes.md` lists classes that recur across projects; use both as lenses.
 
 ## 1. Scope
 
@@ -91,7 +91,7 @@ If `--fix` is given, or the developer asks afterwards: propose the plan first an
 
 After each round of outside review, for every finding this review did not catch:
 
-1. Add one line to the repo's `REVIEW.md` under its class: the pattern, the example, how to spot it. If it is greppable, add a sweep or a lint rule instead.
+1. Add one line to the repo's `REVIEW.md` under its class: the pattern, the example, how to spot it. A class that belongs to one component goes in the `REVIEW.md` of that component's directory (or its place in `.review-loop/tree/`), so other components' reviews don't carry it. If it is greppable, add a sweep or a lint rule instead.
 2. Record the round with `scripts/review-score.sh add <round> <change> <found> <outside-new> <rejected>`: how many of the outside findings this review had already reported (recall), and how many of this review's findings the outside reviewers or author rejected (noise). `review-score.sh show` prints both per round. A falling recall means the lenses need the new class; rising noise means a lens is too loose.
 3. When the same class shows up a second time, stop adding lines: make it a check that runs.
 

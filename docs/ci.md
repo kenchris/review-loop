@@ -29,4 +29,4 @@ Notes that matter:
 - `actions/checkout` needs `fetch-depth: 0`, so the base and the head are both there.
 - Use the pull request's head commit (`github.event.pull_request.head.sha`), not the merge commit, as `<head>`.
 - Pin review-loop to a tag (the example uses `v0.6.0`). Do not run an unpinned clone in a check that can fail a pull request.
-- Anything specific to your code (sweeps, required lines, the specs you implement) lives in your repository: `REVIEW.sweeps`, `REVIEW.gate`, `REVIEW.md`. `review-loop` finds them at the repository root.
+- Anything specific to your code (sweeps, required lines, the specs you implement) lives in your repository: `REVIEW.sweeps`, `REVIEW.gate`, `REVIEW.md`. `review-loop` finds them at the repository root, and a `REVIEW.gate` or `REVIEW.md` in a subdirectory applies below it. Files in a private `.review-loop/` folder aren't in the checkout, so CI never sees them.

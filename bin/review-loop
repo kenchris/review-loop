@@ -3,23 +3,32 @@
 #
 #   review-loop init [--vscode]              create REVIEW.md, REVIEW.sweeps, reviews/ and .review-loop.env here (never overwrites);
 #                                            --vscode adds editor tasks, sweep hits appear in the Problems panel
+#   review-loop init --private               the same files in a hidden .review-loop/ folder that git ignores in this clone only
+#                                            (a line in .git/info/exclude): nothing is added to the project
+#   review-loop rules <base> <tip>           the review rules for a range: the root REVIEW.md, then each directory's on the way down
 #   review-loop sweeps <base> <tip>          mechanical sweeps over the lines a range added (warn-only)
 #   review-loop depth <base> <tip>           suggest one reader or multipass, and a model, from the size and kind of the change
 #   review-loop gate <base> <ref> [<ref>..]  fail unless review reports cover every commit of <base>..<ref>
 #   review-loop score add|show ...           record and show recall and noise per round
 #   review-loop eval case|blind|record|report ...   the eval set: cases, blind runs, recorded runs, the report
 #   review-loop threads sync|fetch|ingest|status|list|verdict|worksheet|cases ...   learn from review threads on GitHub (needs node): fetch
-#                                            (where GitHub is reachable), then a ledger, a retro worksheet and eval cases, offline
+#                                            (where GitHub is reachable), then a ledger, a retro worksheet and eval cases, offline;
+#                                            fetch/sync --gerrit <host> --query "<search>" read a Gerrit host instead (untested live)
 #   review-loop doctor                       check the tools, the skills and this repository's setup
 #   review-loop version | help
 #
+# A private folder: when <root>/.review-loop/ exists (or $REVIEW_LOOP_DIR names one), the files below default to it, so a
+# project that does not want review files in its tree needs no settings at all. In a linked worktree the main checkout's
+# .review-loop/ is used. The folder may hold a config.env, read after the files named next.
 # Configuration: a file of shell variable assignments, ./.review-loop.env at the repository root (or the file named by
-# $REVIEW_LOOP_CONFIG, for a repository that keeps its review files elsewhere). It may set:
-#   REVIEW_FILE     per-repo knowledge for the reviewer (default <root>/REVIEW.md)
-#   REVIEW_SWEEPS   this repo's extra sweeps (default <root>/REVIEW.sweeps)
-#   REVIEWS_DIR     review reports and score.tsv (default <root>/reviews)
-#   EVALS_DIR       eval cases and runs.tsv (default <root>/evals)
-#   REVIEW_GATE_FILE   required report lines per path pattern for the gate (default <root>/REVIEW.gate; see review-gate.sh)
+# $REVIEW_LOOP_CONFIG), or .review-loop/config.env. It may set:
+#   REVIEW_FILE     per-repo knowledge for the reviewer (default .review-loop/REVIEW.md if there, else <root>/REVIEW.md)
+#   REVIEW_TREE     private per-directory rules, a tree whose paths copy the checkout's (default .review-loop/tree)
+#   REVIEW_SWEEPS   this repo's extra sweeps (default .review-loop/REVIEW.sweeps if there, else <root>/REVIEW.sweeps)
+#   REVIEWS_DIR     review reports and score.tsv (default .review-loop/reviews, else <root>/reviews)
+#   EVALS_DIR       eval cases and runs.tsv (default .review-loop/evals, else <root>/evals)
+#   REVIEW_GATE_FILE   required report lines per path pattern for the gate (default .review-loop/REVIEW.gate if there, else
+#                   <root>/REVIEW.gate; see review-gate.sh)
 #   REVIEW_REQUIRE_PATHS, REVIEW_REQUIRE_LINE   the older single pair, still honoured
 set -u
 
@@ -28,11 +37,35 @@ home="${REVIEW_LOOP_HOME:-$(cd "$(dirname "$self")/.." && pwd)}"
 pp="$home/skills/pre-pr-review/scripts"
 ev="$home/skills/review-eval/scripts"
 
-usage() { sed -n '2,23p' "$self" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,32p' "$self" | sed 's/^# \{0,1\}//'; }
 
 top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 cfg="${REVIEW_LOOP_CONFIG:-${top:+$top/.review-loop.env}}"
 if [ -n "${cfg:-}" ] && [ -f "$cfg" ]; then set -a; . "$cfg"; set +a; fi
+
+# The private folder: $REVIEW_LOOP_DIR, else .review-loop/ here, else the main checkout's (from a linked worktree).
+priv="${REVIEW_LOOP_DIR:-}"
+if [ -z "$priv" ] && [ -n "$top" ]; then
+  if [ -d "$top/.review-loop" ]; then priv="$top/.review-loop"
+  else
+    main="$(cd "$top" && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && cd .. && pwd)" || main=""
+    [ -n "$main" ] && [ "$main" != "$top" ] && [ -d "$main/.review-loop" ] && priv="$main/.review-loop"
+  fi
+fi
+if [ -n "$priv" ] && [ -f "$priv/config.env" ]; then set -a; . "$priv/config.env"; set +a; fi
+if [ -n "$priv" ]; then
+  [ -z "${REVIEW_FILE:-}" ] && [ -f "$priv/REVIEW.md" ] && REVIEW_FILE="$priv/REVIEW.md"
+  [ -z "${REVIEW_SWEEPS:-}" ] && [ -f "$priv/REVIEW.sweeps" ] && REVIEW_SWEEPS="$priv/REVIEW.sweeps"
+  [ -z "${REVIEW_GATE_FILE:-}" ] && [ -f "$priv/REVIEW.gate" ] && REVIEW_GATE_FILE="$priv/REVIEW.gate"
+  REVIEWS_DIR="${REVIEWS_DIR:-$priv/reviews}" EVALS_DIR="${EVALS_DIR:-$priv/evals}" REVIEW_TREE="${REVIEW_TREE:-$priv/tree}"
+fi
+if [ -n "$top" ]; then
+  REVIEW_FILE="${REVIEW_FILE:-$top/REVIEW.md}" REVIEW_SWEEPS="${REVIEW_SWEEPS:-$top/REVIEW.sweeps}"
+  REVIEW_GATE_FILE="${REVIEW_GATE_FILE:-$top/REVIEW.gate}"
+  REVIEWS_DIR="${REVIEWS_DIR:-$top/reviews}" EVALS_DIR="${EVALS_DIR:-$top/evals}"
+  export REVIEW_FILE REVIEW_SWEEPS REVIEW_GATE_FILE REVIEWS_DIR EVALS_DIR
+fi
+[ -n "${REVIEW_TREE:-}" ] && export REVIEW_TREE
 
 need_repo() { [ -n "$top" ] || { echo "review-loop: not inside a git repository" >&2; exit 2; }; }
 cmd="${1:-help}"; [ $# -gt 0 ] && shift
@@ -43,20 +76,52 @@ case "$cmd" in
 
   init)
     need_repo
+    vscode=0; private=0
+    for a in "$@"; do
+      case "$a" in --vscode) vscode=1 ;; --private) private=1 ;; *) echo "usage: review-loop init [--vscode | --private]" >&2; exit 2 ;; esac
+    done
+    if [ "$private" -eq 1 ] && [ "$vscode" -eq 1 ]; then
+      echo "review-loop init: --vscode writes .vscode/ into the project, which --private is meant to avoid; pick one" >&2; exit 2
+    fi
     made=0
     mk() { # file, content-source (a file path) or "-" for stdin
       if [ -e "$1" ]; then echo "kept     $1"; else cat "$2" > "$1" && echo "created  $1" && made=1; fi
     }
-    mk "$top/REVIEW.md" "$home/REVIEW.example.md"
-    mk "$top/REVIEW.sweeps" <(printf '%s\n' \
+    at="$top"
+    if [ "$private" -eq 1 ]; then
+      at="$top/.review-loop"
+      mkdir -p "$at/tree"
+      # Ignored in this clone only: .git/info/exclude is never committed, so the project's .gitignore stays as it is.
+      if git -C "$top" check-ignore -q --no-index .review-loop/REVIEW.md 2>/dev/null; then
+        echo "ignored  .review-loop/ (git already ignores it)"
+      else
+        ex="$(cd "$top" && git rev-parse --git-path info/exclude)"
+        case "$ex" in /*|?:*) ;; *) ex="$top/$ex" ;; esac
+        mkdir -p "$(dirname "$ex")"
+        [ -s "$ex" ] && [ -n "$(tail -c1 "$ex")" ] && echo >> "$ex"
+        printf '%s\n' '# review-loop: private review files of this clone' '/.review-loop/' >> "$ex"
+        echo "ignored  .review-loop/ (added to $ex, which is local to this clone)"
+      fi
+    fi
+    mk "$at/REVIEW.md" "$home/REVIEW.example.md"
+    mk "$at/REVIEW.sweeps" <(printf '%s\n' \
       '# This repository'"'"'s own sweeps, added to the generic ones. One per line: name ## path globs ## regex (POSIX ERE) ## why' \
       '# example: old-helper ## *.cpp *.h ## old_helper\( ## the helper is being removed; every call is a finding')
-    mk "$top/REVIEW.gate" <(printf '%s\n' \
+    mk "$at/REVIEW.gate" <(printf '%s\n' \
       '# Lines a covering review report must state for commits touching these paths. One per line: Name ## ERE of paths' \
       '# A report then needs "<Name>: checked ..." or "<Name>: n/a <reason>". review-loop gate enforces it.' \
+      '# A REVIEW.gate in a subdirectory (or under .review-loop/tree/) matches paths relative to that directory.' \
       '#Casing ## ^src/api/' \
       '#Spec ## ^src/protocol/')
-    mkdir -p "$top/reviews" && echo "ready    $top/reviews/ (review reports and score.tsv)"
+    mkdir -p "$at/reviews" && echo "ready    $at/reviews/ (review reports and score.tsv)"
+    if [ "$private" -eq 1 ]; then
+      echo "ready    $at/tree/ (per-directory rules: tree/<dir>/REVIEW.md applies to <dir> in the checkout)"
+      echo
+      echo "Nothing was added to the project: git status stays clean. 'git clean -x' would delete .review-loop/, so keep it"
+      echo "in its own repository if it matters:  git -C .review-loop init   (and push it somewhere private)."
+      echo "Next: edit .review-loop/REVIEW.md, then:  review-loop doctor"
+      exit 0
+    fi
     mk "$top/.review-loop.env" <(printf '%s\n' \
       '# review-loop configuration for this repository (shell variable assignments). Everything here is optional.' \
       '#REVIEW_FILE=$HOME/path/to/REVIEW.md          # keep the per-repo knowledge outside this repository' \
@@ -64,7 +129,7 @@ case "$cmd" in
       '#REVIEWS_DIR=$HOME/path/to/reviews' \
       '#EVALS_DIR=$HOME/path/to/evals' \
       '#REVIEW_GATE_FILE=$HOME/path/to/REVIEW.gate    # required report lines per path (default: REVIEW.gate at the root)')
-    if [ "${1:-}" = "--vscode" ]; then
+    if [ "$vscode" -eq 1 ]; then
       mkdir -p "$top/.vscode"
       tasks="$top/.vscode/tasks.json"
       if [ -e "$tasks" ]; then
@@ -128,6 +193,10 @@ JSON
     need_repo
     exec bash "$pp/review-depth.sh" "$@" ;;
 
+  rules)
+    need_repo
+    exec bash "$pp/review-rules.sh" "$@" ;;
+
   gate)
     need_repo
     export REVIEWS_DIR="${REVIEWS_DIR:-$top/reviews}"
@@ -154,11 +223,13 @@ JSON
     command -v node >/dev/null 2>&1 || { echo "review-loop threads: node is needed" >&2; exit 2; }
     sub="${1:-}"; [ $# -gt 0 ] && shift
     export REVIEWS_DIR="${REVIEWS_DIR:-${top:+$top/reviews}}" EVALS_DIR="${EVALS_DIR:-${top:+$top/evals}}"
+    fetcher="$home/skills/retro/scripts/fetch-threads.mjs"   # GitHub; --gerrit <host> --query "..." reads a Gerrit host instead
+    for a in "$@"; do [ "$a" = "--gerrit" ] && fetcher="$home/skills/retro/scripts/fetch-gerrit.mjs"; done
     case "$sub" in
-      fetch) exec node "$home/skills/retro/scripts/fetch-threads.mjs" "$@" ;;
-      sync)  # fetch + ingest in one step, for a machine that can reach GitHub and holds the ledger
+      fetch) exec node "$fetcher" "$@" ;;
+      sync)  # fetch + ingest in one step, for a machine that can reach the review host and holds the ledger
         tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
-        node "$home/skills/retro/scripts/fetch-threads.mjs" "$@" --out "$tmp" &&
+        node "$fetcher" "$@" --out "$tmp" &&
           node "$home/skills/retro/scripts/threads.mjs" ingest "$tmp" --full ;;
       ingest|status|list|verdict|worksheet) exec node "$home/skills/retro/scripts/threads.mjs" "$sub" "$@" ;;
       cases) exec node "$home/skills/retro/scripts/threads.mjs" cases ${EVALS_DIR:+--evals "$EVALS_DIR"} "$@" ;;
@@ -182,6 +253,18 @@ JSON
     check "skill review-eval installed"   'skill_found review-eval'
     if [ -n "$top" ]; then
       echo "repository $top"
+      if [ -n "$priv" ]; then
+        echo "private folder $priv"
+        case "$priv/" in
+          "$top/"*)
+            rel="${priv#$top/}"
+            check "  git ignores it (nothing in it can be committed)" 'git -C "$top" check-ignore -q --no-index "$rel/REVIEW.md"'
+            check "  nothing in it is tracked"  '[ -z "$(git -C "$top" ls-files -- "$rel")" ]' ;;
+        esac
+        if [ -d "${REVIEW_TREE:-}" ]; then
+          echo "         $( (cd "$REVIEW_TREE" && find . -name REVIEW.md -o -name REVIEW.gate) | wc -l | tr -d ' ') per-directory rule file(s) in $REVIEW_TREE"
+        fi
+      fi
       check "REVIEW.md ($(echo "${REVIEW_FILE:-$top/REVIEW.md}"))" '[ -f "${REVIEW_FILE:-$top/REVIEW.md}" ]'
       check "REVIEW.sweeps (optional)"    '[ -f "${REVIEW_SWEEPS:-$top/REVIEW.sweeps}" ]'
       check "reports directory"           '[ -d "${REVIEWS_DIR:-$top/reviews}" ]'

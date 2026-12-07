@@ -11,7 +11,8 @@
 # A report with Open above 0 that covers a needed commit fails the gate. Exit 1 on any failure, 2 when a ref is not a commit.
 #
 # Required lines: a repo can demand a stated check when a commit touches some paths (an API surface, a spec, a migration, a
-# security boundary). One per line in $REVIEW_GATE_FILE (default <repository root>/REVIEW.gate):
+# security boundary). One per line in $REVIEW_GATE_FILE (default <repository root>/REVIEW.gate), or in a REVIEW.gate in a
+# subdirectory (of the checkout or of a private mirror tree, $REVIEW_TREE), where the pattern matches the path below that directory:
 #   Name ## ERE of paths
 # e.g.  Casing ## ^src/api/       Spec ## ^src/protocol/
 # A commit that touches matching paths must also be covered by a report with a line "<Name>: checked ..." or "<Name>: n/a <reason>".
@@ -32,24 +33,18 @@ for ref in "$base" "$@"; do
   git rev-parse --verify --quiet "$ref^{commit}" >/dev/null || { echo "review gate: '$ref' is not a commit in this repository" >&2; exit 2; }
 done
 
-# Required lines: name and path pattern, side by side.
-req_name=(); req_re=()
-gatefile="${REVIEW_GATE_FILE:-$top/REVIEW.gate}"
-if [ -f "$gatefile" ]; then
-  while IFS= read -r line || [ -n "$line" ]; do
-    case "$line" in ''|'#'*) continue ;; esac
-    case "$line" in
-      *' ## '*) req_name+=("${line%% ## *}"); req_re+=("${line#* ## }") ;;
-      *) echo "review gate: $gatefile: not 'Name ## path regex': $line" >&2; exit 2 ;;
-    esac
-  done < "$gatefile"
-fi
+# Required lines: every guard line of every REVIEW.gate (the root one and one per directory, see review-rules.sh), plus the
+# older pair. One requirement per name: "Casing" in two directories is one line a report must state.
+here="$(cd "$(dirname "$0")" && pwd)"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+bash "$here/review-rules.sh" gates > "$tmp/gates" || { echo "review gate: fix the REVIEW.gate line above" >&2; exit 2; }
 if [ -n "${REVIEW_REQUIRE_PATHS:-}" ] && [ -n "${REVIEW_REQUIRE_LINE:-}" ]; then
-  req_name+=("$REVIEW_REQUIRE_LINE"); req_re+=("$REVIEW_REQUIRE_PATHS")
+  printf '%s\t\t%s\n' "$REVIEW_REQUIRE_LINE" "$REVIEW_REQUIRE_PATHS" >> "$tmp/gates"
 fi
+req_name=()
+while IFS= read -r n; do req_name+=("$n"); done < <(cut -f1 "$tmp/gates" | awk '!seen[$0]++')
 nreq=${#req_name[@]}
 
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 need="$tmp/need"; have="$tmp/have"
 : > "$have"
 i=0; while [ "$i" -lt "$nreq" ]; do : > "$tmp/have_$i"; i=$((i + 1)); done
@@ -86,16 +81,20 @@ if [ -n "$missing" ]; then
   bad=1
 fi
 
+# Which commits need which line: the guard names each commit's paths fall under.
+while read -r c; do
+  git diff-tree --no-commit-id --name-only -r --root "$c" 2>/dev/null | bash "$here/review-rules.sh" guards "$tmp/gates" |
+    cut -f1 | sort -u | while IFS= read -r n; do printf '%s\t%s\n' "$n" "$c"; done
+done < "$need" > "$tmp/needs"
 i=0
 while [ "$i" -lt "$nreq" ]; do
-  name="${req_name[$i]}"; re="${req_re[$i]}"
-  while read -r c; do
-    git diff-tree --no-commit-id --name-only -r --root "$c" 2>/dev/null | grep -Eq "$re" && echo "$c"
-  done < "$need" | sort -u > "$tmp/need_$i"
+  name="${req_name[$i]}"
+  awk -F'\t' -v n="$name" '$1 == n { print $2 }' "$tmp/needs" | sort -u > "$tmp/need_$i"
   sort -u "$tmp/have_$i" -o "$tmp/have_$i"
   short=$(comm -23 "$tmp/need_$i" "$tmp/have_$i")
   if [ -n "$short" ]; then
-    echo "FAIL: $(printf '%s\n' "$short" | wc -l | tr -d ' ') commit(s) touch paths matching $re but no covering report has a '$name: checked' (or '$name: n/a <reason>') line, for example:"
+    where="$(awk -F'\t' -v n="$name" '$1 == n { printf "%s%s", (k++ ? ", " : ""), ($2 == "" ? $3 : $3 " under " $2 "/") }' "$tmp/gates")"
+    echo "FAIL: $(printf '%s\n' "$short" | wc -l | tr -d ' ') commit(s) touch paths matching $where but no covering report has a '$name: checked' (or '$name: n/a <reason>') line, for example:"
     printf '%s\n' "$short" | head -5 | while read -r c; do git log -1 --format='  %h %s' "$c"; done
     bad=1
   fi
