@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Report the recorded runs.
 #
-#   eval-report.sh                  recall and noise per run, and per case within each run; with costs recorded, tokens per case and recall per 100k tokens
+#   eval-report.sh                  recall and noise per run, per case and per class within each run (the class is the third field
+#                                   of the finding's line in its case.md); with costs recorded, tokens per case and recall per 100k tokens
 #   eval-report.sh diff <runA> <runB>   the findings whose verdict changed between two runs (a lens change that helped or hurt)
 #
 # recall = (found + partial/2) / findings recorded;  strict recall counts only "found".
@@ -21,14 +22,28 @@ case "${1:-}" in
         for (k in vb) if (!(k in va)) printf "%s: (not in %s) -> %s\n", k, a, vb[k]
       }' "$f" | sort ;;
   "")
+    # The class of each finding, from the cases: "case<TAB>Fn<TAB>class".
+    classes="$(mktemp)"; trap 'rm -f "$classes"' EXIT
+    printf 'case\tfinding\tclass\n' > "$classes"   # a header, so the first file is never empty
+    for c in "$dir"/*/case.md; do
+      [ -f "$c" ] || continue
+      id="$(basename "$(dirname "$c")")"
+      awk -F'|' -v id="$id" '/^F[0-9]+ \|/ { f = $1; k = $3; gsub(/^[ \t]+|[ \t\r]+$/, "", f); gsub(/^[ \t]+|[ \t\r]+$/, "", k); print id "\t" f "\t" k }' "$c"
+    done >> "$classes"
     awk -F'\t' '
-      NR == 1 { next }
+      FNR == NR { cls[$1, $2] = $3; next }
+      FNR == 1 { next }
       {
         run = $2; c = $3
         if (!(run in seen)) { seen[run] = 1; runs[++nr] = run }
         if (!((run, c) in cseen)) { cseen[run, c] = 1; nc[run]++; cl[run, nc[run]] = c }
         if ($4 == "extra") { if ($5 == "real") { xr[run, c]++; XR[run]++ } else { xj[run, c]++; XJ[run]++ } }
-        else { n[run, c]++; v[run, c, $5]++; N[run]++; F[run] += ($5 == "found"); P[run] += ($5 == "partial") }
+        else {
+          n[run, c]++; v[run, c, $5]++; N[run]++; F[run] += ($5 == "found"); P[run] += ($5 == "partial")
+          k = ((c, $4) in cls && cls[c, $4] != "") ? cls[c, $4] : "(no class)"
+          if (!((run, k) in kseen)) { kseen[run, k] = 1; nk[run]++; kl[run, nk[run]] = k }
+          kn[run, k]++; kf[run, k] += ($5 == "found"); kp[run, k] += ($5 == "partial")
+        }
       }
       END {
         for (i = 1; i <= nr; i++) {
@@ -40,8 +55,11 @@ case "${1:-}" in
           print ""
           for (j = 1; j <= nc[r]; j++) { c = cl[r, j]
             printf "    %s: found %d/%d, partial %d, extras real %d rejected %d\n", c, v[r, c, "found"], n[r, c], v[r, c, "partial"], xr[r, c], xj[r, c] }
+          if (nk[r] > 0) print "  by class (across the cases):"
+          for (j = 1; j <= nk[r]; j++) { k = kl[r, j]
+            printf "    %s: recall %.0f%%, found %d/%d, partial %d\n", k, 100 * (kf[r, k] + kp[r, k] / 2) / kn[r, k], kf[r, k], kn[r, k], kp[r, k] }
         }
-      }' "$f"
+      }' "$classes" "$f"
     # What the runs cost, if costs were recorded (eval-record.sh cost): tokens per case, and recall per 100k tokens.
     if [ -f "$dir/costs.tsv" ]; then
       echo

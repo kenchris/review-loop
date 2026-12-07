@@ -129,6 +129,8 @@ expect "eval: record an extra" 0 bash "$ev/eval-record.sh" extra v1 c1 rejected
 expect "eval: report" 0 bash "$ev/eval-report.sh"
 contains "eval: recall 50%" "recall 50%"
 contains "eval: noise 50% (1 rejected of 2 reported)" "noise 50%"
+contains "eval: recall per class, the found one" "state: recall 100%, found 1/1"
+contains "eval: recall per class, the missed one" "claim: recall 0%, found 0/1"
 if bash "$ev/eval-report.sh" 2>&1 | grep -q '^cost '; then fail "eval: no cost line before a cost is recorded"; else pass; fi
 expect "eval: a cost must be a whole number" 2 bash "$ev/eval-record.sh" cost v1 c1 lots
 expect "eval: record a cost" 0 bash "$ev/eval-record.sh" cost v1 c1 200000 sonnet
@@ -177,6 +179,37 @@ if command -v node >/dev/null 2>&1; then
   out="$(timeout 60 node "$here/tests/fake-proxy-check.mjs" "$thr/fetch-threads.mjs" 2>&1)"
   contains "threads: the fetcher asks the proxy to CONNECT" "CONNECT api.github.com:443"
   contains "threads: and then talks TLS through the tunnel, not straight to GitHub (was: dialled GitHub directly)" "TLS HANDSHAKE THROUGH THE TUNNEL: yes"
+
+  # the Gerrit exporter: one change at patchset 2 with three threads (fixture shape from the Gerrit REST documentation)
+  cat > "$tmp/gerrit.json" <<'JSON'
+)]}'
+{ "changes": [ { "project": "devtools/devtools-frontend", "_number": 4242, "subject": "Fix the panel", "branch": "main", "topic": "panel",
+    "owner": { "username": "alice", "email": "alice@example.com" }, "current_revision": "bbbb",
+    "revisions": { "aaaa": { "_number": 1 }, "bbbb": { "_number": 2, "commit": { "parents": [ { "commit": "0000" } ] } } } } ],
+  "comments": { "4242": {
+    "front_end/panel.ts": [
+      { "id": "c1", "patch_set": 1, "line": 10, "message": "This leaks the listener.", "unresolved": true, "updated": "2026-11-01 10:00:00.000000000", "author": { "username": "bob" } },
+      { "id": "c2", "patch_set": 1, "in_reply_to": "c1", "message": "Will fix.", "unresolved": true, "updated": "2026-11-01 11:00:00.000000000", "author": { "username": "alice" } },
+      { "id": "c3", "patch_set": 2, "line": 20, "range": { "start_line": 18, "end_line": 20 }, "commit_id": "bbbb", "message": "Off by one.", "unresolved": true, "updated": "2026-11-02 09:00:00.000000000", "author": { "name": "Carol" } },
+      { "id": "c4", "patch_set": 2, "in_reply_to": "c3", "message": "Done", "unresolved": false, "updated": "2026-11-02 10:00:00.000000000", "author": { "username": "alice" } } ],
+    "/PATCHSET_LEVEL": [
+      { "id": "c5", "patch_set": 2, "message": "Needs a test.", "unresolved": true, "updated": "2026-11-02 12:00:00.000000000", "author": { "username": "bob" } } ] } } }
+JSON
+  expect "gerrit: --gerrit is required" 2 node "$thr/fetch-gerrit.mjs" --query x --response-file "$tmp/gerrit.json" --out "$tmp/g0.jsonl"
+  expect "gerrit: --query is required" 2 node "$thr/fetch-gerrit.mjs" --gerrit example.com --response-file "$tmp/gerrit.json" --out "$tmp/g0.jsonl"
+  expect "gerrit: unresolved threads" 0 node "$thr/fetch-gerrit.mjs" --gerrit example.com --query x --response-file "$tmp/gerrit.json" --out "$tmp/g1.jsonl"
+  if [ "$(wc -l < "$tmp/g1.jsonl" | tr -d ' ')" = 2 ]; then pass; else fail "gerrit: two unresolved threads (the resolved one is left out). Got: $(cat "$tmp/g1.jsonl")"; fi
+  if grep -q '"thread_id":"gerrit:example.com:c1".*"status":"outdated".*"path":"front_end/panel.ts","line":10.*"commit_reviewed":"aaaa".*"author":"bob"' "$tmp/g1.jsonl"; then pass; else fail "gerrit: a thread on an older patchset is outdated, and reviewed on that patchset's commit"; fi
+  if grep -q '"thread_id":"gerrit:example.com:c1".*"Will fix."' "$tmp/g1.jsonl"; then pass; else fail "gerrit: the reply is in the thread"; fi
+  if grep -q '"thread_id":"gerrit:example.com:c5".*"status":"open","path":""' "$tmp/g1.jsonl"; then pass; else fail "gerrit: a patchset-level comment is open with no path"; fi
+  if grep -q '"repo":"devtools/devtools-frontend","pr":4242,"pr_title":"Fix the panel","pr_author":"alice","branch":"panel","base_ref":"main","head_sha":"bbbb","base_sha":"0000"' "$tmp/g1.jsonl"; then pass; else fail "gerrit: the change fields"; fi
+  expect "gerrit: --all-threads" 0 node "$thr/fetch-gerrit.mjs" --gerrit example.com --query x --all-threads --response-file "$tmp/gerrit.json" --out "$tmp/g2.jsonl"
+  if grep -q '"thread_id":"gerrit:example.com:c3".*"status":"resolved".*"line":20,"start_line":18.*"author":"Carol"' "$tmp/g2.jsonl"; then pass; else fail "gerrit: a thread whose last comment is resolved is resolved, with its range"; fi
+  expect "gerrit: the ledger takes the export" 0 node "$thr/threads.mjs" ingest "$tmp/g2.jsonl" --ledger "$tmp/gledger.json"
+  contains "gerrit: three new threads in the ledger" "3 new"
+  out="$(GERRIT_USER=x GERRIT_PASSWORD=x timeout 60 node "$here/tests/fake-proxy-check.mjs" "$thr/fetch-gerrit.mjs" --gerrit gerrit.example.com --query x 2>&1)"
+  contains "gerrit: the exporter goes through the proxy too" "CONNECT gerrit.example.com:443"
+  contains "gerrit: and talks TLS through the tunnel" "TLS HANDSHAKE THROUGH THE TUNNEL: yes"
 
   export THREADS_LEDGER="$tmp/ledger.json" REVIEWS_DIR="$tmp/reviews"; mkdir -p "$REVIEWS_DIR"
   # the older markdown export (Windows line endings) is read into the same records
@@ -322,11 +355,99 @@ REVIEW_GATE_FILE="$tmp/REVIEW.gate" expect "depth: a path pattern of REVIEW.gate
 contains "depth: from REVIEW.gate" "depth: multipass"
 expect "depth: a bad ref fails" 2 d nope HEAD
 
+# --- per-directory rules (review-rules.sh) and the private .review-loop/ folder
+newrepo; unset REVIEW_GATE_FILE REVIEW_GUARD_PATHS REVIEW_FILE REVIEW_TREE REVIEWS_DIR EVALS_DIR
+home="$tmp/home"; mkdir -p "$home"
+mkdir -p comp/a/b other; echo x > comp/a/b/x.c; echo x > other/y.c; echo x > comp/a/login.c; echo x > other/login.c
+printf '# Root rules\n- root line\n' > REVIEW.md
+printf '# comp/a rules\n- committed a line\n' > comp/a/REVIEW.md
+git add .; git commit -qm files
+r() { bash "$pp/review-rules.sh" "$@"; }
+echo more >> comp/a/b/x.c; git commit -qam deep
+mkdir -p "$tmp/tree/comp/a/b"; printf -- '- private b line\n' > "$tmp/tree/comp/a/b/REVIEW.md"
+REVIEW_TREE="$tmp/tree" expect "rules: a change deep in comp/a/b" 0 r HEAD~1 HEAD
+contains "rules: the root file" "root line"
+contains "rules: the committed directory file" "committed a line"
+contains "rules: the private tree file" "private b line"
+case "$out" in *"root line"*"committed a line"*"private b line"*) pass ;; *) fail "rules: root first, then from the top down" ;; esac
+echo more >> other/y.c; git commit -qam other
+REVIEW_TREE="$tmp/tree" expect "rules: a change elsewhere" 0 r HEAD~1 HEAD
+case "$out" in *"committed a line"*|*"private b line"*) fail "rules: comp/a's rules apply only under comp/a" ;; *) pass ;; esac
+REVIEW_TREE="$tmp/tree" expect "rules: files" 0 r files HEAD~2 HEAD~1
+if [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 3 ]; then pass; else fail "rules: three files apply to the deep change. Got: $out"; fi
+expect "rules: a bad ref" 2 r nope HEAD
+# a directory's REVIEW.gate matches paths below that directory
+mkdir -p "$tmp/tree/comp/a"; printf 'Auth ## ^login\\.c$\n' > "$tmp/tree/comp/a/REVIEW.gate"
+printf 'comp/a/login.c\nother/login.c\ncomp/a/b/login.c\n' > "$tmp/paths"
+out="$(REVIEW_TREE="$tmp/tree" r guards < "$tmp/paths")"
+if [ "$out" = "$(printf 'Auth\tcomp/a/login.c')" ]; then pass; else fail "rules: a directory's guard matches relative to it, and only under it. Got: $out"; fi
+echo one >> comp/a/login.c; git commit -qam guarded
+REVIEW_TREE="$tmp/tree" expect "depth: a guard from a directory's REVIEW.gate" 0 bash "$pp/review-depth.sh" HEAD~1 HEAD
+contains "depth: per-directory guard makes it multipass" "depth: multipass"
+echo one >> other/login.c; git commit -qam unguarded
+REVIEW_TREE="$tmp/tree" expect "depth: the same file name elsewhere" 0 bash "$pp/review-depth.sh" HEAD~1 HEAD
+contains "depth: not a guard outside the directory" "depth: single"
+mkdir -p "$tmp/reviews"
+printf 'Reviewed-range: %s..%s\nOpen: 0\n' "$(git rev-parse HEAD~3)" "$(git rev-parse HEAD)" > "$tmp/reviews/r.md"
+REVIEW_TREE="$tmp/tree" REVIEWS_DIR="$tmp/reviews" expect "gate: a per-directory required line is missing" 1 bash "$pp/review-gate.sh" HEAD~3 HEAD
+contains "gate: names the line" "'Auth: checked'"
+contains "gate: names the directory" "under comp/a/"
+echo "Auth: checked" >> "$tmp/reviews/r.md"
+REVIEW_TREE="$tmp/tree" REVIEWS_DIR="$tmp/reviews" expect "gate: the per-directory line is there" 0 bash "$pp/review-gate.sh" HEAD~3 HEAD
+printf 'Auth without separator\n' > "$tmp/tree/comp/a/REVIEW.gate"
+REVIEW_TREE="$tmp/tree" REVIEWS_DIR="$tmp/reviews" expect "gate: a malformed directory gate file is refused" 2 bash "$pp/review-gate.sh" HEAD~3 HEAD
+rm -rf "$tmp/tree" "$tmp/reviews" "$tmp/paths"
+
+# init --private: a hidden folder git ignores in this clone only
+git rm -q REVIEW.md; git commit -qm "no root REVIEW.md"
+expect "private: init --private" 0 env HOME="$home" bash "$rl" init --private
+for f in .review-loop/REVIEW.md .review-loop/REVIEW.sweeps .review-loop/REVIEW.gate .review-loop/reviews .review-loop/tree; do
+  if [ -e "$tmp/$f" ]; then pass; else fail "private: created $f"; fi
+done
+if [ -z "$(git status --porcelain)" ]; then pass; else fail "private: git status stays clean. Got: $(git status --porcelain)"; fi
+if grep -qx '/.review-loop/' .git/info/exclude; then pass; else fail "private: the exclude line is in .git/info/exclude"; fi
+expect "private: init --private twice" 0 env HOME="$home" bash "$rl" init --private
+if [ "$(grep -cx '/.review-loop/' .git/info/exclude)" = 1 ]; then pass; else fail "private: the exclude line is added once"; fi
+expect "private: --private and --vscode together are refused" 2 env HOME="$home" bash "$rl" init --private --vscode
+out="$(env HOME="$home" bash "$rl" doctor 2>&1)"   # no skills in this scratch HOME, so doctor exits 1: only its lines are checked
+contains "private: doctor names the folder" "/.review-loop"
+contains "private: doctor checks it is ignored" "ok         git ignores it"
+contains "private: doctor checks nothing is tracked" "ok         nothing in it is tracked"
+contains "private: doctor uses the private REVIEW.md" "/.review-loop/REVIEW.md)"
+cp .git/info/exclude "$tmp/exclude.bak"; grep -vx '/.review-loop/' "$tmp/exclude.bak" > .git/info/exclude
+out="$(env HOME="$home" bash "$rl" doctor 2>&1)"
+contains "private: doctor says when git would commit the folder" "MISSING    git ignores it"
+cp "$tmp/exclude.bak" .git/info/exclude
+printf -- '- private root line\n' >> .review-loop/REVIEW.md
+mkdir -p .review-loop/tree/comp/a; printf -- '- private a line\n' > .review-loop/tree/comp/a/REVIEW.md
+expect "private: rules through the command" 0 env HOME="$home" bash "$rl" rules HEAD~3 HEAD~2
+contains "private: the private root file" "private root line"
+contains "private: the private tree, found without settings" "private a line"
+expect "private: score writes into the private folder" 0 env HOME="$home" bash "$rl" score add 1 x 1 0 0
+if [ -f .review-loop/reviews/score.tsv ] && [ ! -e reviews ]; then pass; else fail "private: score.tsv is in .review-loop/reviews"; fi
+# from a linked worktree, the main checkout's private folder is used
+git worktree add -q --detach "$tmp/wt" HEAD
+out="$(cd "$tmp/wt" && env HOME="$home" bash "$rl" rules HEAD~3 HEAD~2 2>&1)"
+contains "private: a worktree finds the main checkout's folder" "private a line"
+git worktree remove --force "$tmp/wt"
+# a blind run gets the merged rules and an empty private folder of its own
+mkdir -p .review-loop/evals
+printf -- '- keep me\n- leak case:c1\n' >> .review-loop/tree/comp/a/REVIEW.md
+expect "private: eval case" 0 env HOME="$home" bash "$rl" eval case new c1 HEAD~3 HEAD~2
+expect "private: blind run" 0 env HOME="$home" bash "$rl" eval blind c1 "$tmp/blind"
+if grep -q "keep me" "$tmp/blind/REVIEW.md" && grep -q "private root line" "$tmp/blind/REVIEW.md" && ! grep -q "leak" "$tmp/blind/REVIEW.md"; then pass; else fail "private: the blind REVIEW.md merges root and tree and drops the case's lines"; fi
+if [ -d "$tmp/blind/.review-loop" ]; then pass; else fail "private: a blind worktree gets its own .review-loop/"; fi
+(cd "$tmp/blind" && env HOME="$home" bash "$rl" doctor) > "$tmp/blind-doctor" 2>&1
+if grep -q "private folder .*/blind/.review-loop" "$tmp/blind-doctor" && ! grep -q "eval case" "$tmp/blind-doctor"; then pass; else fail "private: inside a blind worktree the main checkout's folder (and its evals) is not used. Got: $(cat "$tmp/blind-doctor")"; fi
+git worktree remove --force "$tmp/blind"
+
 # --- the skills themselves: what the Agent Skills specification and skill linters (such as waza's `check`) look at
 for sd in "$here"/skills/*/; do
   s="$(basename "$sd")"; f="$sd/SKILL.md"
-  name="$(sed -n 's/^name: *//p' "$f" | head -1 | tr -d '')"
-  desc="$(sed -n 's/^description: *//p' "$f" | head -1 | tr -d '')"
+  name="$(sed -n 's/^name: *//p' "$f" | head -1 | tr -d '
+')"
+  desc="$(sed -n 's/^description: *//p' "$f" | head -1 | tr -d '
+')"
   if [ "$name" = "$s" ] && printf '%s' "$name" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$' && [ "${#name}" -le 64 ]; then pass; else fail "skill $s: name '$name' must be lowercase letters, digits and single hyphens, at most 64 characters, and equal the folder name"; fi
   if [ -n "$desc" ] && [ "${#desc}" -le 1024 ]; then pass; else fail "skill $s: description must be 1 to 1024 characters (it is ${#desc})"; fi
   if [ "$(wc -l < "$f" | tr -d ' ')" -le 500 ]; then pass; else fail "skill $s: SKILL.md is over 500 lines; move detail into references/"; fi

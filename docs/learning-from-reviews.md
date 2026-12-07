@@ -59,6 +59,12 @@ Copy `threads.jsonl` over, then where the work is:
 
 (`--full` says the export is the complete set of open threads, so anything missing from it is marked gone.) That split is the only difference between `sync` and `fetch` plus `ingest`.
 
+On Gerrit, give the host and a search instead of `--repo`:
+
+    review-loop threads sync --gerrit chromium-review.googlesource.com --query "owner:self status:open"
+
+It reads the comments of every patchset, so a thread raised on patchset 2 and answered on patchset 5 arrives whole. Anonymous access is enough for public changes. Otherwise it signs in with `GERRIT_USER` and `GERRIT_PASSWORD`, or with your `~/.gitcookies`. Everything after the fetch works as on GitHub. I haven't run it against a live Gerrit yet, so expect the first run to turn up a field that comes back different from the documentation. The format it writes is in [threads.md](../skills/retro/references/threads.md).
+
 Each time a new export arrives, `review-loop threads status threads.jsonl` does the ingest and answers "what is new?" in one go: the new threads (marked +) and everything still undecided, per pull request, plus how many are marked `missed`.
 
 ### 2. See what is undecided

@@ -1,6 +1,6 @@
 // Starts a fake HTTP proxy that accepts CONNECT, runs fetch-threads.mjs against it (no response file) and prints what the proxy saw:
 // the CONNECT line, and whether a TLS ClientHello (first byte 0x16) then arrived through the tunnel. If the script dialled GitHub directly
-// instead of using the tunnel, no handshake arrives. Usage: node fake-proxy-check.mjs <fetch-threads.mjs>
+// instead of using the tunnel, no handshake arrives. Usage: node fake-proxy-check.mjs <fetcher.mjs> [its arguments, default --repo o/r]
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 
@@ -16,7 +16,8 @@ server.on('connect', (req, socket) => {
 });
 server.listen(0, '127.0.0.1', () => {
   const port = server.address().port;
-  const child = spawn(process.execPath, [script, '--repo', 'o/r', '--out', process.platform === 'win32' ? 'NUL' : '/dev/null'], {
+  const extra = process.argv.length > 3 ? process.argv.slice(3) : ['--repo', 'o/r'];   // the fetcher's own arguments
+  const child = spawn(process.execPath, [script, ...extra, '--out', process.platform === 'win32' ? 'NUL' : '/dev/null'], {
     env: { ...process.env, HTTPS_PROXY: `http://127.0.0.1:${port}`, https_proxy: '', NO_PROXY: '', no_proxy: '', GH_TOKEN: 'x' },
   });
   let err = '';

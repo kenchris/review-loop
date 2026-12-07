@@ -40,7 +40,7 @@ Drop what cannot apply (no UI code: skip lens 12) and say what was dropped.
 Give each reader:
 
 - the working tree path and the exact range (the `git log` and `git diff` commands), read-only;
-- the group's lenses and sweeps copied out of SKILL.md (the text, not a pointer), and the matching classes from `classes.md` and the repo's `REVIEW.md`;
+- the group's lenses and sweeps copied out of SKILL.md (the text, not a pointer), and the matching classes from `classes.md` and from the review rules for the reader's files (`review-loop rules`, the root `REVIEW.md` and each directory's);
 - the rules: read whole functions and the callers and siblings needed; write the concrete failure for each candidate and confirm it in the code or with a probe; no style findings; edit nothing; post nothing; list what was read in full and what was skimmed; report in the SKILL.md section 5 format, prefixed with the reader number (`R2-3`);
 - a cap of 15 findings, most severe first. "None found" is a valid answer.
 

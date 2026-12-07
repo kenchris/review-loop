@@ -69,7 +69,9 @@ In a terminal, in the repository:
     review-loop init
     review-loop doctor
 
-`init` creates `REVIEW.md` (what failure means here, what to ignore, what guards something), `REVIEW.sweeps` (your own search rules) and `reviews/` (saved reports). It never overwrites. Edit `REVIEW.md` a little: the reviewer reads it first. Add `--vscode` to also get editor tasks. To try this on a project without adding any file to it, keep these files in a separate folder: [docs/private-setup.md](docs/private-setup.md).
+`init` creates `REVIEW.md` (what failure means here, what to ignore, what guards something), `REVIEW.sweeps` (your own search rules) and `reviews/` (saved reports). It never overwrites. Edit `REVIEW.md` a little: the reviewer reads it first. Add `--vscode` to also get editor tasks.
+
+To use it on a project without adding any file to it, run `review-loop init --private` instead. It puts the same files in a hidden `.review-loop/` folder and adds that folder to `.git/info/exclude`, which belongs to your clone and is never committed. Every command finds the folder on its own, so a second or third repository needs no settings. [docs/private-setup.md](docs/private-setup.md) has the details.
 
 You can now also run the mechanical checks alone, without an agent and without cost:
 
@@ -114,7 +116,7 @@ It pays off after a few rounds; with one or two comments there is nothing to lea
 
 ## Reference: every command
 
-A repository can keep its review files elsewhere through `.review-loop.env` (see `review-loop help`); [docs/private-setup.md](docs/private-setup.md) shows how to try review-loop on a project without adding any file to it. The commands and the skills use the same scripts.
+A repository can keep its review files in a hidden `.review-loop/` folder that git ignores (`review-loop init --private`), or anywhere else through `.review-loop.env` (see `review-loop help`). [docs/private-setup.md](docs/private-setup.md) covers both. The commands and the skills use the same scripts.
 
 There are two kinds of thing to type, and they run in different places. **Slash commands** (`/pre-pr-review`, `/retro`, `/review-eval`) are typed to the agent: they start a skill, where the agent reads and reasons. **Terminal commands** (`review-loop ...`, `fetch-threads.bat`) are typed in a shell: they are plain scripts that make no model call, and the agent can run them for you if you ask ("run the gate for sched-7 to sched-9").
 
@@ -124,6 +126,7 @@ There are two kinds of thing to type, and they run in different places. **Slash 
 |---|---|---|---|
 | A review of a change before it goes out | agent | `/pre-pr-review <branch, PR number or base..head>` | one pass through the lenses, sweeps and verification; a report |
 | The same, before a hand-over | agent | `/pre-pr-review multipass <branch>` | up to three independent readers (a fourth for a spec), a vote, a report in `reviews/` |
+| The rules that apply to a change | terminal | `review-loop rules <base> <tip>` | the root `REVIEW.md`, then every directory's `REVIEW.md` on the way to a changed file; no model |
 | Whether a change needs one reader or three | terminal | `review-loop depth <base> <tip>` | `single` or `multipass`, the reason and a model; a guard path is always multipass; no model |
 | The mechanical checks alone | terminal | `review-loop sweeps <base> <tip>` | the added lines run through the sweeps; each hit is a question; no model |
 | To check a hand-over is covered | terminal | `review-loop gate <base> <ref>` | fails unless a report with `Open: 0` covers every commit (and any required line); not a slash command, and it does not review anything: it checks that a review was written |
@@ -135,7 +138,7 @@ There are two kinds of thing to type, and they run in different places. **Slash 
 
 **A round of outside review, start to finish** (steps 1 to 3 and 5 are terminal commands; step 4 is the only slash command)
 
-1. On a machine that can reach GitHub: `review-loop threads fetch --repo owner/name --out threads.jsonl` (progress and the proxy in use are printed; `HTTPS_PROXY` if needed).
+1. On a machine that can reach GitHub: `review-loop threads fetch --repo owner/name --out threads.jsonl` (progress and the proxy in use are printed; `HTTPS_PROXY` if needed). For Gerrit: `review-loop threads fetch --gerrit chromium-review.googlesource.com --query "owner:self status:open" --out threads.jsonl`. The Gerrit exporter writes the same format but has not been run against a live server yet.
 2. On the machine you work on: `review-loop threads ingest threads.jsonl --full`, then `review-loop threads worksheet` for what is undecided, each with the nearest self-review report entry.
 3. Decide each thread. In the agent, `/triage` proposes a verdict for every one with the evidence and records the ones you confirm. By hand: `review-loop threads verdict <id> fixed --commit <sha>` (or `rejected`, `caught`, `missed`, `deferred`).
 4. In the agent: `/retro round 26`. It sorts the misses by cause, and proposes the cheapest change that would have caught each: a sweep, a pointer, a lens change, or a deletion. Read the list, say which to apply.
@@ -156,6 +159,8 @@ The scripts run in CI; the skills do not (they need an agent). `DIFF_SWEEPS_FORM
 ## Per-repo knowledge: `REVIEW.md`
 
 The skills carry the method. What your repo specifically needs a reviewer to know goes in a `REVIEW.md` at its root, which the skills read first: what counts as a failure here, the paths that guard something (auth, installers, sandboxes, billing), paths to ignore, naming and API conventions, extra sweeps, and the finding classes your reviewers have raised before. [REVIEW.example.md](REVIEW.example.md) shows the shape. Keep it short.
+
+In a big repository one file at the root can't hold what every component needs. Put a `REVIEW.md` in a directory and it applies to every file below it, the way `OWNERS` files work. A `REVIEW.gate` in a directory marks guard paths relative to that directory. `review-loop rules <base> <tip>` prints what applies to a change: the root file first, then each directory from the top down. The reviewer reads that output, and blind eval runs get it too. When the project won't take these files, the same tree can live in `.review-loop/tree/`, with paths that copy the checkout's: `.review-loop/tree/third_party/blink/renderer/core/inspector/REVIEW.md` applies to `third_party/blink/renderer/core/inspector/`.
 
 ## Background
 
