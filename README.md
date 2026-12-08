@@ -7,7 +7,7 @@ Skills for coding agents, for the review loop: check a change before it goes out
 | `pre-pr-review` | Reviews a branch or range through a fixed set of lenses and mechanical sweeps, verifies every finding before reporting it, and writes a report. Single pass for a small change, multi-pass (up to three readers) before handing something over, plus a spec-conformance reader when the change implements an external specification listed in `REVIEW.md`. |
 | `review-eval` | Keeps verified past findings as test cases, runs the reviewer blind on them, and records recall and noise, so a change to the lenses is kept only if it measurably helped. You invoke it yourself (`disable-model-invocation`): it spawns readers and costs allowance. |
 | `retro` | After a round of outside review, works out why each miss happened and proposes changes to the review setup, ranked by severity: a sweep or lint rule for what is mechanical, a `REVIEW.md` line only for judgement calls, deletion of lines that change nothing. You invoke it yourself; it proposes before it changes anything. |
-| `triage` | After `review-loop threads sync`, reads every undecided review thread (from Copilot, CI bots or people) against the code, proposes a verdict for each with the evidence, and records the ones you confirm in a single call: one confirmation for a round instead of one command per thread. It records only what you confirm, and never posts to GitHub or changes code. |
+| `triage` | After `review-loop threads sync`, reads every undecided review thread (from Copilot, CI bots or people) against the code, proposes a verdict for each with the evidence, and records the ones you confirm in a single call: one confirmation for a round instead of one command per thread. Paste comments that came another way (an email, a chat, meeting notes, a screenshot) and it finds the code they're about and decides them with the rest. It records only what you confirm, and never posts to GitHub or changes code. |
 
 More are planned, see [PLAN.md](PLAN.md).
 
@@ -131,7 +131,7 @@ There are two kinds of thing to type, and they run in different places. **Slash 
 | The mechanical checks alone | terminal | `review-loop sweeps <base> <tip>` | the added lines run through the sweeps; each hit is a question; no model |
 | To check a hand-over is covered | terminal | `review-loop gate <base> <ref>` | fails unless a report with `Open: 0` covers every commit (and any required line); not a slash command, and it does not review anything: it checks that a review was written |
 | The threads of a round, and your decisions | terminal | `review-loop threads fetch / ingest / status / worksheet / verdict` | the export, the ledger and the worksheet (see below); no model |
-| To decide a round's threads without one command each | agent | `/triage [PR numbers]` (after `threads sync`) | a proposed verdict per thread with the evidence; you confirm once; recorded with `review-loop threads verdict --batch`; nothing is posted or changed |
+| To decide a round's threads without one command each | agent | `/triage [PR numbers]` (after `threads sync`), or `/triage` with pasted comments or a screenshot | a proposed verdict per thread with the evidence; you confirm once; recorded with `review-loop threads verdict --batch` (and `threads add` for pasted ones); nothing is posted or changed |
 | To learn from a round of outside review | agent | `/retro round 26` (after the threads steps below) | ranked proposals for the review setup; nothing is changed until you agree (`--apply` after) |
 | To measure the reviewer | agent | `/review-eval report`, `/review-eval run <case>` | recall and noise per run, from past findings as test cases |
 | To record and read the scores | terminal | `review-loop score add ...`, `review-loop eval report` | the numbers only |
@@ -144,7 +144,7 @@ There are two kinds of thing to type, and they run in different places. **Slash 
 4. In the agent: `/retro round 26`. It sorts the misses by cause, and proposes the cheapest change that would have caught each: a sweep, a pointer, a lens change, or a deletion. Read the list, say which to apply.
 5. Optional: `review-loop threads cases --evals evals --repo-dir . --tag` turns the threads you verified and fixed into eval cases, and `/review-eval` rescoring shows whether a change helped.
 
-Arguments: `/pre-pr-review [PR number | branch | base..head | stack] [multipass] [--fix]`, `/retro [round | PR numbers | path to the findings] [--apply]`, `/triage [PR numbers]`, `/review-eval [new-case | run <case> | report | diff <runA> <runB>]`.
+Arguments: `/pre-pr-review [PR number | branch | base..head | stack] [multipass] [--fix]`, `/retro [round | PR numbers | path to the findings] [--apply]`, `/triage [PR numbers | pasted comments | a screenshot]`, `/review-eval [new-case | run <case> | report | diff <runA> <runB>]`.
 
 ## CI (GitHub Actions)
 
