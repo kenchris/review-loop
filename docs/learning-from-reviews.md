@@ -47,7 +47,7 @@ If this machine can reach GitHub:
 
     review-loop threads sync --repo owner/name
 
-It downloads the unresolved and outdated threads of your open pull requests and records them. Add `--author login` to keep only the pull requests of one author, `--all-threads` to include resolved ones, `--quiet` to silence the progress lines. Running it again only adds what is new.
+It downloads the unresolved and outdated threads of your open pull requests and records them, along with the top-level comments: the text of each review ("Request changes: split this up") and the comments in the conversation. Those are often where the pushback on the change as a whole is. Your own comments and bots' are left out. `--no-top-level` skips them. Add `--author login` to keep only the pull requests of one author, `--all-threads` to include resolved ones, `--quiet` to silence the progress lines. Running it again only adds what is new.
 
 If the machine you work on cannot reach GitHub, do it in two parts. On a machine that can:
 
@@ -63,7 +63,7 @@ On Gerrit, give the host and a search instead of `--repo`:
 
     review-loop threads sync --gerrit chromium-review.googlesource.com --query "owner:self status:open"
 
-It reads the comments of every patchset, so a thread raised on patchset 2 and answered on patchset 5 arrives whole. Anonymous access is enough for public changes. Otherwise it signs in with `GERRIT_USER` and `GERRIT_PASSWORD`, or with your `~/.gitcookies`. Everything after the fetch works as on GitHub. I haven't run it against a live Gerrit yet, so expect the first run to turn up a field that comes back different from the documentation. The format it writes is in [threads.md](../skills/retro/references/threads.md).
+It reads the comments of every patchset, so a thread raised on patchset 2 and answered on patchset 5 arrives whole. It also reads what people write in the Reply box, with the vote they gave, since an OWNER's -1 often comes with no comment on any line. Anonymous access is enough for public changes. Otherwise it signs in with `GERRIT_USER` and `GERRIT_PASSWORD`, or with your `~/.gitcookies`. Everything after the fetch works as on GitHub. I haven't run it against a live Gerrit yet, so expect the first run to turn up a field that comes back different from the documentation. The format it writes is in [threads.md](../skills/retro/references/threads.md).
 
 Each time a new export arrives, `review-loop threads status threads.jsonl` does the ingest and answers "what is new?" in one go: the new threads (marked +) and everything still undecided, per pull request, plus how many are marked `missed`.
 
@@ -78,6 +78,8 @@ One row per undecided thread: the pull request, file and line, what the reviewer
 A verdict is your decision about one thread, saved so it is never asked twice.
 
 **Let the agent do the reading: `/triage`.** It reads every undecided thread against the code the reviewer saw and the code now, proposes a verdict for each with a line of evidence (the fixing commit, the report entry, the reason the comment is wrong), and shows one table. You say "apply all" or name the ids to change; it records the confirmed ones in a single call (`review-loop threads verdict --batch`). Nothing is recorded that you did not confirm, nothing is posted to GitHub, no code is changed. Comments from people are marked as your judgement, and a thread it cannot confirm is left undecided. You start it yourself (`/triage`, or `/triage 123` for one pull request).
+
+Comments that never reach GitHub or Gerrit count too: an OWNER's email, a chat, notes from a meeting. Paste them into `/triage`, or give it a screenshot. It picks out each point, finds the code it's about and puts it in the same table with a proposed verdict. When you confirm, it adds them to the ledger with `review-loop threads add`, and from then on they're treated like any other thread, eval cases included.
 
 **Or by hand.** Refer to a thread by the first characters of its id, as the worksheet shows it.
 
