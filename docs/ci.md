@@ -14,7 +14,7 @@ What can run in CI, and what cannot.
 
 ## 2. The gate, as a required check
 
-`review-loop gate <base> <head>` fails unless saved review reports with `Open: 0` cover every commit of `<base>..<head>`, and any required line (`REVIEW.gate`: for example `Casing` for an API surface, `Spec` for code that implements a specification) is stated. It checks that a review was written, not that it was good. Use it as a required status check (branch protection) only if your team commits the reports to the repository, and know that reports name commit ids: a rebase that changes the ids needs a report for the new range.
+`review-loop gate <base> <head>` fails unless saved review reports with `Open: 0` cover every commit of `<base>..<head>` (a commit that only changes files in the reports folder is left out, since a report for it would need a commit of its own), and any required line (`REVIEW.gate`: for example `Casing` for an API surface, `Spec` for code that implements a specification) is stated. It checks that a review was written, not that it was good. Use it as a required status check (branch protection) only if your team commits the reports to the repository, and know that reports name commit ids: a rebase that changes the ids needs a report for the new range.
 
 ## 3. The threads of a round, on a schedule (optional)
 
