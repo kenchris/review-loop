@@ -140,6 +140,18 @@ contains "eval: recall per 100k tokens (50% over 200000)" "25.0 points per 100k 
 printf '# R\n- keep this\n- drop this case:c1\n' > "$tmp/REVIEW.md"
 REVIEW_FILE="$tmp/REVIEW.md" expect "eval: blind checkout" 0 bash "$ev/eval-blind.sh" c1 "$tmp/blind"
 if [ -f "$tmp/blind/REVIEW.md" ] && grep -q "keep this" "$tmp/blind/REVIEW.md" && ! grep -q "drop this" "$tmp/blind/REVIEW.md" && [ ! -e "$tmp/blind/evals" ]; then pass; else fail "eval: the blind REVIEW.md keeps the other lines, drops the case's, and has no evals dir"; fi
+# --reuse: the same worktree moved to the case's tip again, with what the last reviewer left removed
+echo junk > "$tmp/blind/left-behind.txt"; echo dirty >> "$tmp/blind/a.txt"
+REVIEW_FILE="$tmp/REVIEW.md" expect "eval: an existing dest is refused without --reuse" 2 bash "$ev/eval-blind.sh" c1 "$tmp/blind"
+REVIEW_FILE="$tmp/REVIEW.md" expect "eval: --reuse a blind worktree" 0 bash "$ev/eval-blind.sh" --reuse c1 "$tmp/blind"
+contains "eval: --reuse says so" "reused the worktree"
+if [ ! -e "$tmp/blind/left-behind.txt" ] && ! grep -q dirty "$tmp/blind/a.txt" && grep -q "keep this" "$tmp/blind/REVIEW.md" && [ -f "$tmp/blind/.review-loop/.blind-worktree" ] && [ ! -e "$tmp/blind/evals" ]; then pass; else fail "eval: --reuse removes leftovers, resets tracked files, writes REVIEW.md again and keeps the marker"; fi
+mkdir -p "$tmp/notblind"; echo keep > "$tmp/notblind/x"
+REVIEW_FILE="$tmp/REVIEW.md" expect "eval: --reuse refuses a directory it did not make" 2 bash "$ev/eval-blind.sh" --reuse c1 "$tmp/notblind"
+if [ -f "$tmp/notblind/x" ]; then pass; else fail "eval: --reuse leaves a foreign directory alone"; fi
+rm -rf "$tmp/notblind"
+git worktree remove --force "$tmp/blind" 2>/dev/null
+REVIEW_FILE="$tmp/REVIEW.md" expect "eval: --reuse with no dest yet makes one" 0 bash "$ev/eval-blind.sh" --reuse c1 "$tmp/blind"
 git worktree remove --force "$tmp/blind" 2>/dev/null
 # archive mode, and a group tag in a case
 printf 'Groups: g1\n' >> "$EVALS_DIR/c1/case.md"
@@ -499,6 +511,29 @@ if [ -d "$tmp/blind/.review-loop" ]; then pass; else fail "private: a blind work
 (cd "$tmp/blind" && env HOME="$home" bash "$rl" doctor) > "$tmp/blind-doctor" 2>&1
 if grep -q "private folder .*/blind/.review-loop" "$tmp/blind-doctor" && ! grep -q "eval case" "$tmp/blind-doctor"; then pass; else fail "private: inside a blind worktree the main checkout's folder (and its evals) is not used. Got: $(cat "$tmp/blind-doctor")"; fi
 git worktree remove --force "$tmp/blind"
+
+# --- stale rules: a private rule file left behind by a move, a guard that matches nothing
+newrepo
+mkdir -p comp/old; echo x > comp/old/f.c; git add .; git commit -qm old
+mkdir -p "$tmp/tree/comp/old" "$tmp/tree/comp"; printf -- '- old rule\n' > "$tmp/tree/comp/old/REVIEW.md"
+printf 'Live ## \\.c$\nDead ## ^nothing/\n' > "$tmp/tree/comp/REVIEW.gate"
+out="$(REVIEW_TREE="$tmp/tree" bash "$pp/review-rules.sh" stale 2>&1)"; st=$?
+if [ "$st" -eq 1 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ]; then pass; else fail "stale: before the move only the dead guard is stale (exit $st). Got: $out"; fi
+contains "stale: names the dead guard" 'guard "Dead" matches no tracked file'
+git mv comp/old comp/new; git commit -qm move
+out="$(REVIEW_TREE="$tmp/tree" bash "$pp/review-rules.sh" stale dirs 2>&1)"; st=$?
+if [ "$st" -eq 1 ]; then pass; else fail "stale: a moved directory is found (exit $st)"; fi
+contains "stale: names the gone directory" "no tracked directory comp/old"
+contains "stale: says where it went" "moved to comp/new?"
+case "$out" in *Dead*) fail "stale dirs: does not look at guards" ;; *) pass ;; esac
+mkdir -p "$tmp/tree/comp/new"; mv "$tmp/tree/comp/old/REVIEW.md" "$tmp/tree/comp/new/"; rmdir "$tmp/tree/comp/old"
+printf 'Live ## \\.c$\n' > "$tmp/tree/comp/REVIEW.gate"
+REVIEW_TREE="$tmp/tree" expect "stale: nothing once the file follows the move" 0 bash "$pp/review-rules.sh" stale
+mkdir -p .review-loop; mv "$tmp/tree" .review-loop/tree; echo '/.review-loop/' >> .git/info/exclude
+mkdir -p .review-loop/tree/gone; echo r > .review-loop/tree/gone/REVIEW.md
+out="$(env HOME="$home" bash "$rl" doctor 2>&1)"
+contains "stale: doctor reports it" "STALE    "
+contains "stale: doctor names the directory" "no tracked directory gone"
 
 # --- the skills themselves: what the Agent Skills specification and skill linters (such as waza's `check`) look at
 for sd in "$here"/skills/*/; do

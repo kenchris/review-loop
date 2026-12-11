@@ -7,6 +7,10 @@
 #   review-rules.sh files <base> <tip>    only the rule files that apply, one per line
 #   review-rules.sh gates                 every guard line of every REVIEW.gate: name, directory, pattern (tab-separated)
 #   review-rules.sh guards [<gates>]      read paths on stdin, print "name<TAB>path" for each guard line a path falls under
+#   review-rules.sh stale [dirs]          rules that no longer reach any file, one per line ("file<TAB>why"): a rule file in
+#                                         $REVIEW_TREE whose directory is gone from the checkout (with where it went, when a
+#                                         rename says so), and a guard line whose pattern matches no tracked file. "dirs" does
+#                                         only the first, which is quick on any repository. Exit 1 when it finds any.
 #
 # Where the files are:
 #   the root      $REVIEW_FILE (default <root>/REVIEW.md), and $REVIEW_TREE/REVIEW.md
@@ -67,7 +71,49 @@ gates() {
   fi
 }
 
+# Where the files of a directory that is gone went: the last commit that deleted something under it, read with rename
+# detection over the whole commit (a pathspec would hide the new side of the rename). Prints the new directory, or nothing.
+moved_to() {
+  local c old new rel
+  c="$(git -C "$top" log -1 --format=%H --diff-filter=D -- "$1/" 2>/dev/null)"
+  [ -n "$c" ] || return 0
+  git -C "$top" show -M --diff-filter=R --name-status --format= "$c" | while IFS=$'\t' read -r _ old new; do
+    case "$old" in "$1"/*) ;; *) continue ;; esac
+    rel="${old#"$1"/}"
+    case "$new" in */"$rel") echo "${new%/"$rel"}"; break ;; esac
+  done
+}
+
+stale() {
+  local found=0 f d to
+  if [ -n "$tree" ]; then
+    while IFS= read -r f; do
+      f="${f#./}"; d="$(dirname "$f")"
+      [ "$d" = . ] && continue
+      [ -n "$(git -C "$top" ls-files -- "$d/" | head -1)" ] && continue
+      to="$(moved_to "$d")"
+      printf '%s\tno tracked directory %s in the checkout%s\n' "$tree/$f" "$d" "${to:+ (moved to $to? move the file to $tree/$to/)}"
+      found=1
+    done < <(cd "$tree" && find . \( -name REVIEW.md -o -name REVIEW.gate \) -type f | LC_ALL=C sort)
+  fi
+  if [ "${1:-}" != dirs ]; then
+    local g name dir re
+    g="$(gates)" || exit 2
+    while IFS=$'\t' read -r name dir re; do
+      [ -n "$name" ] || continue
+      if git -C "$top" ls-files -- ${dir:+"$dir/"} | GATE_DIR="$dir" GATE_RE="$re" awk '   # ENVIRON: -v would eat the backslashes
+          BEGIN { d = ENVIRON["GATE_DIR"]; re = ENVIRON["GATE_RE"] }
+          { p = $0; if (d != "") p = substr(p, length(d) + 2); if (p ~ re) { hit = 1; exit } } END { exit !hit }'; then continue; fi
+      printf '%s\tguard "%s" matches no tracked file: %s\n' "${dir:-(root)}/REVIEW.gate" "$name" "$re"
+      found=1
+    done <<< "$g"
+  fi
+  return $((found == 0 ? 0 : 1))
+}
+
 case "${1:-}" in
+  stale)
+    stale "${2:-}" ;;
   files)
     [ $# -eq 3 ] || { echo "usage: review-rules.sh files <base> <tip>" >&2; exit 2; }
     rule_files "$2" "$3" | cut -f2 ;;
@@ -86,7 +132,7 @@ case "${1:-}" in
           if (rel ~ re[i]) print name[i] "\t" path
         } }' "$g" - ;;
   ""|-h|--help|help)
-    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
   *)
     [ $# -eq 2 ] || { echo "usage: review-rules.sh <base> <tip>   (or: files <base> <tip> | gates | guards)" >&2; exit 2; }
     list="$(rule_files "$1" "$2")" || exit 2
