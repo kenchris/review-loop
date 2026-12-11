@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Set up a blind run of the reviewer on an eval case.
 #
-#   eval-blind.sh [--archive] <id> <dest>
+#   eval-blind.sh [--archive | --reuse] <id> <dest>
 #
 # Without --archive: checks out the case's tip (the change before any finding was fixed) as a detached worktree at <dest>.
 # With --archive: exports the tip as a plain tree with no git history (stricter: the reviewer cannot look at later commits), plus
@@ -13,12 +13,19 @@
 # "Groups:" line (a line the repo wrote down because of that very change, or of its round, would give the answer away).
 # A worktree also gets an empty .review-loop/, so review-loop run inside it does not fall back to the main checkout's private
 # folder (and its evals).
+# With --reuse: when <dest> is a blind worktree this script made earlier (of this repository), it is moved to the new tip in
+#   place (checkout --force, clean -fdx) instead of made again: git rewrites only the files that differ, which on a big
+#   repository is the difference between seconds and many minutes per case. Whatever the last reviewer left there is removed.
+#   When <dest> does not exist yet it is made as usual.
 # Prints the instructions to hand to the reviewer.
 # Remove a worktree afterwards with: git worktree remove --force <dest>   (an archive is just a directory)
 set -eu
-archive=0
-if [ "${1:-}" = "--archive" ]; then archive=1; shift; fi
-[ $# -eq 2 ] || { echo "usage: eval-blind.sh [--archive] <id> <dest>"; exit 2; }
+archive=0; reuse=0
+case "${1:-}" in
+  --archive) archive=1; shift ;;
+  --reuse) reuse=1; shift ;;
+esac
+[ $# -eq 2 ] || { echo "usage: eval-blind.sh [--archive | --reuse] <id> <dest>"; exit 2; }
 id="$1"; dest="$2"
 here="$(cd "$(dirname "$0")" && pwd)"
 top="$(git rev-parse --show-toplevel)"
@@ -28,7 +35,13 @@ case_file="$dir/$id/case.md"
 range="$(sed -n 's/^Range:[[:space:]]*//p' "$case_file" | head -1)"
 base="${range%%..*}"; tip="${range##*..}"
 groups="$(sed -n 's/^Groups:[[:space:]]*//p' "$case_file" | head -1)"
-[ ! -e "$dest" ] || { echo "$dest exists"; exit 2; }
+marker=".review-loop/.blind-worktree"   # left in every blind worktree, so --reuse never cleans a directory it did not make
+if [ -e "$dest" ]; then
+  [ "$reuse" -eq 1 ] || { echo "$dest exists (--reuse moves a blind worktree made earlier to the new tip)"; exit 2; }
+  [ -f "$dest/$marker" ] || { echo "$dest is not a blind worktree made by eval-blind.sh: not reusing it"; exit 2; }
+  same_repo() { [ "$(cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd -P)" = "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)" ]; }
+  same_repo "$dest" || { echo "$dest is a worktree of another repository: not reusing it"; exit 2; }
+fi
 
 if [ "$archive" -eq 1 ]; then
   mkdir -p "$dest"
@@ -42,9 +55,14 @@ if [ "$archive" -eq 1 ]; then
   own="${REVIEW_SWEEPS:-$top/REVIEW.sweeps}"
   [ -f "$own" ] && sweeps+=("$own")
   DIFF_SWEEPS_MAX=0 bash "$here/../../pre-pr-review/scripts/diff-sweeps.sh" "$base" "$tip" "${sweeps[@]}" > "$dest/_sweep-hits.txt" 2>&1 || true
+elif [ -e "$dest" ]; then
+  git -C "$dest" checkout -q --force --detach "$tip"
+  git -C "$dest" clean -q -ffdx
+  mkdir -p "$dest/.review-loop"; : > "$dest/$marker"
+  echo "reused the worktree at $dest, now at $tip" >&2
 else
   git worktree add -q --detach "$dest" "$tip"
-  mkdir -p "$dest/.review-loop"
+  mkdir -p "$dest/.review-loop"; : > "$dest/$marker"
 fi
 rm -rf "$dest/evals"
 
@@ -64,6 +82,13 @@ if [ -s "$dest/REVIEW.md.all" ]; then
 else
   rm -f "$dest/REVIEW.md.all" "$dest/REVIEW.md"
   echo "no REVIEW.md applies to the range: the reviewer gets the skills only" >&2
+fi
+
+# A private rule file left behind by a move applies to nothing, so the reviewer goes without it and nobody notices.
+stale="$(bash "$here/../../pre-pr-review/scripts/review-rules.sh" stale dirs 2>/dev/null || true)"
+if [ -n "$stale" ]; then
+  echo "warning: $(printf '%s\n' "$stale" | wc -l | tr -d ' ') private rule file(s) sit in directories that are gone from the checkout, so they reach no file:" >&2
+  printf '%s\n' "$stale" | sed 's/\t/: /; s/^/  /' >&2
 fi
 
 cat <<EOF

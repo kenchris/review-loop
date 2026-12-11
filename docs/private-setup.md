@@ -46,6 +46,8 @@ The `REVIEW.md` applies to every file below that directory in the checkout. The 
 
 prints the rules for a change: `.review-loop/REVIEW.md` first, then each directory's file from the top down, from both the checkout and the private tree. That output is what the reviewer reads. `review-loop depth` and `review-loop gate` read every `REVIEW.gate` the same way, and a blind eval run gets the merged rules with the case's own lines taken out.
 
+The tree copies the checkout's paths, so it doesn't follow a move. When `comp/old/` becomes `comp/new/` upstream, `.review-loop/tree/comp/old/REVIEW.md` applies to nothing and the reviewer goes without it. `review-loop rules stale` lists every private rule file whose directory is gone, with the new place when a rename in history says so, and every guard line that matches no tracked file. `review-loop doctor` runs the same check and a blind eval run warns about the files. Move the file yourself: nothing is moved for you.
+
 ## Keeping the folder safe
 
 The folder is ignored, so git won't back it up. `git clean -x` (or `-X`) deletes it, and so does deleting the clone. If the rules and the eval cases matter to you, make the folder its own repository and push it somewhere private:
