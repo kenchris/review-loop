@@ -55,6 +55,24 @@ REVIEW_GATE_FILE="$tmp/bad.gate" expect "gate: a malformed gate file is refused"
 printf 'Spec ## ^other/\n' > "$tmp/other.gate"
 REVIEW_GATE_FILE="$tmp/other.gate" expect "gate: a required line only applies to its paths" 0 bash "$pp/review-gate.sh" HEAD~1 HEAD
 REVIEW_WAIVE="because" expect "gate: a waiver passes" 0 bash "$pp/review-gate.sh" nope HEAD
+# a commit that only changes reports needs no report of its own (else a report for it needs a commit, for ever)
+newrepo; unset REVIEWS_DIR; mkdir -p reviews
+echo change >> a.txt; git commit -qam change
+printf 'Reviewed-range: %s..%s\nOpen: 0\n' "$(git rev-parse HEAD~1)" "$(git rev-parse HEAD)" > reviews/r.md
+git add reviews; git commit -qm "report"
+expect "gate: a report-only commit is left out" 0 bash "$pp/review-gate.sh" HEAD~2 HEAD
+contains "gate: says it left one out" "1 commit(s) that only change reports in reviews left out"
+echo more >> reviews/r.md; echo more >> a.txt; git commit -qam "report and code"
+expect "gate: a commit with code besides a report still needs one" 1 bash "$pp/review-gate.sh" HEAD~3 HEAD
+git commit -q --allow-empty -m empty
+expect "gate: an empty commit is not taken for a report-only one" 1 bash "$pp/review-gate.sh" HEAD~1 HEAD
+mkdir -p reviewsX; echo x > reviewsX/n.md; git add reviewsX; git commit -qm "a folder that only starts like it"
+expect "gate: a folder whose name starts like reviews is not the reports folder" 1 bash "$pp/review-gate.sh" HEAD~1 HEAD
+# only a reports folder inside the repository, below its top, leaves commits out
+echo y > reviews/s.md; git add reviews; git commit -qm "another report"
+REVIEWS_DIR="$PWD" expect "gate: a reports folder at the top of the repository leaves nothing out" 1 bash "$pp/review-gate.sh" HEAD~1 HEAD
+mkdir -p "$tmp/outside"
+REVIEWS_DIR="$tmp/outside" expect "gate: a reports folder outside the repository leaves nothing out" 1 bash "$pp/review-gate.sh" HEAD~1 HEAD
 unset REVIEWS_DIR
 
 # --- diff-sweeps.sh

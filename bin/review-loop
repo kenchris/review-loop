@@ -9,7 +9,7 @@
 #   review-loop rules stale                  rule files and guard lines that no longer reach any tracked file (after a move)
 #   review-loop sweeps <base> <tip>          mechanical sweeps over the lines a range added (warn-only)
 #   review-loop depth <base> <tip>           suggest one reader or multipass, and a model, from the size and kind of the change
-#   review-loop gate <base> <ref> [<ref>..]  fail unless review reports cover every commit of <base>..<ref>
+#   review-loop gate <base> <ref> [<ref>..]  fail unless review reports cover every commit of <base>..<ref> (report-only commits left out)
 #   review-loop score add|show ...           record and show recall and noise per round
 #   review-loop eval case|blind|record|report ...   the eval set: cases, blind runs, recorded runs, the report
 #   review-loop threads sync|fetch|add|ingest|status|list|verdict|worksheet|cases ...   learn from review threads on GitHub (needs node): fetch
