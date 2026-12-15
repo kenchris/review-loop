@@ -18,6 +18,10 @@
 # A commit that touches matching paths must also be covered by a report with a line "<Name>: checked ..." or "<Name>: n/a <reason>".
 # (The older pair REVIEW_REQUIRE_PATHS + REVIEW_REQUIRE_LINE still works and counts as one more line.)
 #
+# Report-only commits: a commit that changes nothing but files in the reports folder (when that folder is inside the
+# repository) needs no report of its own, since a report for it would need a commit too, and so on for ever. It is
+# left out and counted; its reports are read like any others.
+#
 # Waiver: REVIEW_WAIVE="reason" prints the reason and passes. It is a decision for whoever owns the change; say so where the change is handed over.
 set -u
 base="${1:?usage: review-gate.sh <base-ref> <ref> [<ref> ...]}"; shift
@@ -50,6 +54,28 @@ need="$tmp/need"; have="$tmp/have"
 i=0; while [ "$i" -lt "$nreq" ]; do : > "$tmp/have_$i"; i=$((i + 1)); done
 
 for r in "$@"; do git rev-list "$base..$r" 2>/dev/null; done | sort -u > "$need"
+
+# Leave out the commits that only add or change reports.
+reports_only=0
+real_top="$(cd "$top" && pwd -P)"
+real_dir="$(cd "$dir" 2>/dev/null && pwd -P || true)"
+case "$real_dir" in
+  "$real_top"/*)
+    rel="${real_dir#"$real_top"/}/"
+    : > "$tmp/kept"
+    while read -r c; do
+      files=$(git diff-tree --no-commit-id --name-only -r --root "$c" 2>/dev/null)
+      # Every file under the reports folder (compared as text, not as a pattern).
+      if [ -n "$files" ] && printf '%s\n' "$files" | awk -v p="$rel" 'index($0, p) != 1 { other = 1 } END { exit other }'; then
+        reports_only=$((reports_only + 1))
+      else
+        echo "$c" >> "$tmp/kept"
+      fi
+    done < "$need"
+    mv "$tmp/kept" "$need"
+    ;;
+esac
+[ "$reports_only" -gt 0 ] && echo "review gate: $reports_only commit(s) that only change reports in ${rel%/} left out"
 [ -s "$need" ] || { echo "review gate: no commits to cover"; exit 0; }
 
 bad=0
