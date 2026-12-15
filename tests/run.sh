@@ -55,6 +55,28 @@ REVIEW_GATE_FILE="$tmp/bad.gate" expect "gate: a malformed gate file is refused"
 printf 'Spec ## ^other/\n' > "$tmp/other.gate"
 REVIEW_GATE_FILE="$tmp/other.gate" expect "gate: a required line only applies to its paths" 0 bash "$pp/review-gate.sh" HEAD~1 HEAD
 REVIEW_WAIVE="because" expect "gate: a waiver passes" 0 bash "$pp/review-gate.sh" nope HEAD
+# a commit that only changes reports needs no report of its own (else a report for it needs a commit, for ever)
+newrepo; unset REVIEWS_DIR; mkdir -p reviews
+echo change >> a.txt; git commit -qam change
+printf 'Reviewed-range: %s..%s\nOpen: 0\n' "$(git rev-parse HEAD~1)" "$(git rev-parse HEAD)" > reviews/r.md
+git add reviews; git commit -qm "report"
+expect "gate: a report-only commit is left out" 0 bash "$pp/review-gate.sh" HEAD~2 HEAD
+contains "gate: says it left one out" "1 commit(s) that only change reports in reviews left out"
+echo more >> reviews/r.md; echo more >> a.txt; git commit -qam "report and code"
+expect "gate: a commit with code besides a report still needs one" 1 bash "$pp/review-gate.sh" HEAD~3 HEAD
+git commit -q --allow-empty -m empty
+expect "gate: an empty commit is not taken for a report-only one" 1 bash "$pp/review-gate.sh" HEAD~1 HEAD
+mkdir -p reviewsX; echo x > reviewsX/n.md; git add reviewsX; git commit -qm "a folder that only starts like it"
+expect "gate: a folder whose name starts like reviews is not the reports folder" 1 bash "$pp/review-gate.sh" HEAD~1 HEAD
+echo x > reviews/run.sh; git add reviews; git commit -qm "a script among the reports"
+expect "gate: a script in the reports folder still needs a review" 1 bash "$pp/review-gate.sh" HEAD~1 HEAD
+echo x > reviews/score.tsv; echo '{}' > reviews/threads-ledger.json; echo x > "reviews/rév.md"; git add reviews; git commit -qm "scores, ledger, a report with an accent"
+expect "gate: the score log, the ledger and a non-ASCII report name are left out" 0 bash "$pp/review-gate.sh" HEAD~1 HEAD
+# only a reports folder inside the repository, below its top, leaves commits out
+echo y > reviews/s.md; git add reviews; git commit -qm "another report"
+REVIEWS_DIR="$PWD" expect "gate: a reports folder at the top of the repository leaves nothing out" 1 bash "$pp/review-gate.sh" HEAD~1 HEAD
+mkdir -p "$tmp/outside"
+REVIEWS_DIR="$tmp/outside" expect "gate: a reports folder outside the repository leaves nothing out" 1 bash "$pp/review-gate.sh" HEAD~1 HEAD
 unset REVIEWS_DIR
 
 # --- diff-sweeps.sh
@@ -129,15 +151,110 @@ expect "eval: record an extra" 0 bash "$ev/eval-record.sh" extra v1 c1 rejected
 expect "eval: report" 0 bash "$ev/eval-report.sh"
 contains "eval: recall 50%" "recall 50%"
 contains "eval: noise 50% (1 rejected of 2 reported)" "noise 50%"
+contains "eval: recall per class, the found one" "state: recall 100%, found 1/1"
+contains "eval: recall per class, the missed one" "claim: recall 0%, found 0/1"
 if bash "$ev/eval-report.sh" 2>&1 | grep -q '^cost '; then fail "eval: no cost line before a cost is recorded"; else pass; fi
 expect "eval: a cost must be a whole number" 2 bash "$ev/eval-record.sh" cost v1 c1 lots
 expect "eval: record a cost" 0 bash "$ev/eval-record.sh" cost v1 c1 200000 sonnet
 expect "eval: report with a cost" 0 bash "$ev/eval-report.sh"
 contains "eval: tokens per case and the model" "200000 tokens over 1 case(s), 200000 per case (sonnet)"
 contains "eval: recall per 100k tokens (50% over 200000)" "25.0 points per 100k tokens"
+contains "eval: the latest run lists a caught finding with its text" "Found    c1 F1"
+contains "eval: the latest run lists a missed finding" "Missed   c1 F2"
+contains "eval: the counts behind the percentage" "1 of 2 findings caught (a small set: one finding is 50 points)"
+# eval find: from a fix back to the change that brought the bug in
+if command -v node >/dev/null 2>&1; then
+  back="$tmp"; backev="$EVALS_DIR"; newrepo; export EVALS_DIR="$tmp/evals"
+  find_() { node "$ev/eval-find.mjs" "$@"; }
+  mkdir src; printf 'int one() {\n  return 1;\n}\n' > src/a.c; git add .; git commit -qm "Add one"
+  expect "find: a history with no fixes" 0 find_
+  contains "find: says there are none" "0  fixes and reverts looked at"
+  git checkout -qb feature; printf 'int two() {\n  return 3;\n}\n' > src/b.c; git add .; git commit -qm "Add two"
+  printf 'int half() {\n  return 9;\n}\n' > src/c.c; git add .; git commit -qm "Add half"
+  sed -i 's/return 9/return 5/' src/c.c; git commit -qam "Fix half before it lands"
+  ftip="$(git rev-parse HEAD)"; git checkout -q main
+  printf 'int four() {\n  return 4;\n}\n' > src/d.c; git add .; git commit -qm "Add four"; fbase="$(git rev-parse HEAD~1)"; four="$(git rev-parse HEAD)"
+  git merge -q --no-ff -m "Merge pull request #7 from x/feature" -m "Two and half" feature
+  sed -i 's/return 3/return 2/' src/b.c; git commit -qam "Fix two returning three"
+  printf 'int bad() {\n  return 0;\n}\n' > src/e.c; git add .; git commit -qm "Add bad (#8)"; bad="$(git rev-parse HEAD)"
+  git revert --no-edit HEAD >/dev/null
+  git mv src/d.c src/f.c; git commit -qm "Move four"; moved="$(git rev-parse HEAD)"
+  echo x >> a.txt; git commit -qam "Fix a typo in the text"
+  expect "find: fixes and reverts" 0 find_
+  contains "find: three looked at, the typo is not a bug" "3  fixes and reverts looked at"
+  contains "find: the counts add up" "0  not traced"
+  contains "find: a bug fixed inside its own merge is left out" "1  fixed inside the change"
+  contains "find: the cause is the whole merged change, with its title" "#7  Two and half"
+  contains "find: the range is the side branch, from where it forked" "eval case new pr-7 $(echo "$fbase" | cut -c1-10) $(echo "$ftip" | cut -c1-10)"
+  contains "find: a revert names its cause" "eval case new pr-8 $(git rev-parse "$bad^" | cut -c1-10) $(echo "$bad" | cut -c1-10)"
+  expect "find: --json" 0 find_ --json
+  if printf '%s' "$out" | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); process.exit(j.fixes===3&&j.candidates.length===2&&j.fixed_before_landing===1?0:1)'; then pass; else fail "find: --json has the same counts"; fi
+  expect "find: the suggested case can be made" 0 bash "$ev/eval-case.sh" new pr-7 "$fbase" "$ftip"
+  expect "find: again" 0 find_
+  contains "find: says what is in the set already" "already case pr-7"
+  expect "find: healthy changes like a case" 0 find_ --healthy-for pr-7
+  contains "find: suggests the change nobody had to fix" "eval case new --healthy sha-$(echo "$four" | cut -c1-9)"
+  if printf '%s' "$out" | grep -q "new --healthy pr-8"; then fail "find: a reverted change is not healthy"; else pass; fi
+  if printf '%s' "$out" | grep -q "new --healthy sha-$(echo "$moved" | cut -c1-9)"; then fail "find: a file that only moved has no changed lines"; else pass; fi
+  expect "find: healthy changes like a commit, before the case is saved" 0 find_ --healthy-for "$ftip"
+  expect "find: an unknown case" 2 find_ --healthy-for nope
+  expect "find: an unknown ref" 2 find_ --branch nope
+  expect "find: a bad limit" 2 find_ --limit many
+  expect "find: through review-loop" 0 bash "$rl" eval find --limit 1
+  contains "find: --limit, and says there are more" "1  fixes and reverts looked at (there are more: --limit)"
+  if [ -z "$(git status --porcelain | grep -v evals)" ]; then pass; else fail "find: changes nothing"; fi
+  rm -rf "$tmp"; tmp="$back"; export EVALS_DIR="$backev"; cd "$tmp" || exit 1
+else echo "skip: eval find (no node)"; fi
+# healthy cases: noise on a change with no known bug, and a quiet run is a result of its own
+expect "eval: new healthy case" 0 bash "$ev/eval-case.sh" new --healthy h1 HEAD~1 HEAD "PR 7, rename a page"
+expect "eval: second healthy case" 0 bash "$ev/eval-case.sh" new --healthy h2 HEAD~1 HEAD "PR 8"
+expect "eval: list with healthy cases" 0 bash "$ev/eval-case.sh" list
+contains "eval: list says healthy" "healthy"
+expect "eval: quiet is refused on a case with findings" 2 bash "$ev/eval-record.sh" quiet v2 c1
+expect "eval: a finding is refused on a healthy case" 2 bash "$ev/eval-record.sh" finding v2 h1 F1 missed
+expect "eval: record v2 F1" 0 bash "$ev/eval-record.sh" finding v2 c1 F1 found
+expect "eval: record v2 F2" 0 bash "$ev/eval-record.sh" finding v2 c1 F2 partial
+expect "eval: record quiet" 0 bash "$ev/eval-record.sh" quiet v2 h1
+expect "eval: quiet twice is refused" 2 bash "$ev/eval-record.sh" quiet v2 h1
+expect "eval: an extra after quiet is refused" 2 bash "$ev/eval-record.sh" extra v2 h1 rejected
+for note in "wrong lock claim" "style" "style again"; do expect "eval: noise on a healthy case" 0 bash "$ev/eval-record.sh" extra v2 h2 rejected "$note"; done
+expect "eval: quiet after an extra is refused" 2 bash "$ev/eval-record.sh" quiet v2 h2
+expect "eval: cost of v2" 0 bash "$ev/eval-record.sh" cost v2 c1 100000
+expect "eval: report one run" 0 bash "$ev/eval-report.sh" run v2
+contains "eval: a quiet case is listed with its source" "Quiet    h1  PR 7, rename a page"
+contains "eval: noise is listed with its note" "Noise    h2  wrong lock claim"
+contains "eval: comments per healthy change" "1.5 rejected comments per change, 1 of 2 without any"
+contains "eval: healthy comments stay out of the noise percentage" "noise 0%: 0 of 2 comments rejected"
+contains "eval: recall counts a partial as half" "recall 75% (strict 50%): 1 of 2 findings caught, 1 in part"
+contains "eval: quiet rows are not findings in the cost line" "recall 75% = 75.0 points per 100k tokens"
+esc="$(printf '\033')"
+if bash "$ev/eval-report.sh" run v2 | grep -q "$esc"; then fail "eval: no colours in a pipe"; else pass; fi
+if env -u NO_COLOR FORCE_COLOR=1 bash "$ev/eval-report.sh" run v2 | grep -qF "${esc}[32mFound   ${esc}[0m c1 F1"; then pass; else fail "eval: FORCE_COLOR colours the verdict and keeps the columns"; fi
+if NO_COLOR=1 FORCE_COLOR=1 bash "$ev/eval-report.sh" run v2 | grep -q "$esc"; then fail "eval: NO_COLOR wins"; else pass; fi
+if bash "$ev/eval-report.sh" run v2 | grep -q 'v1'; then fail "eval: report run v2 leaves v1 out"; else pass; fi
+expect "eval: an unknown run is refused" 2 bash "$ev/eval-report.sh" run nope
+expect "eval: record v3 quiet on h2" 0 bash "$ev/eval-record.sh" quiet v3 h2
+expect "eval: report with a run of healthy cases only" 0 bash "$ev/eval-report.sh" run v3
+contains "eval: a run with no findings has no recall, only the healthy line" "0.0 rejected comments per change, 1 of 1 without any"
+expect "eval: diff v1 v2" 0 bash "$ev/eval-report.sh" diff v1 v2
+contains "eval: diff shows the changed finding" "c1 F2: missed -> partial"
+expect "eval: diff v2 v3" 0 bash "$ev/eval-report.sh" diff v2 v3
+contains "eval: diff shows a healthy case that went quiet" "h2 (healthy): 3 rejected -> quiet"
 printf '# R\n- keep this\n- drop this case:c1\n' > "$tmp/REVIEW.md"
 REVIEW_FILE="$tmp/REVIEW.md" expect "eval: blind checkout" 0 bash "$ev/eval-blind.sh" c1 "$tmp/blind"
 if [ -f "$tmp/blind/REVIEW.md" ] && grep -q "keep this" "$tmp/blind/REVIEW.md" && ! grep -q "drop this" "$tmp/blind/REVIEW.md" && [ ! -e "$tmp/blind/evals" ]; then pass; else fail "eval: the blind REVIEW.md keeps the other lines, drops the case's, and has no evals dir"; fi
+# --reuse: the same worktree moved to the case's tip again, with what the last reviewer left removed
+echo junk > "$tmp/blind/left-behind.txt"; echo dirty >> "$tmp/blind/a.txt"
+REVIEW_FILE="$tmp/REVIEW.md" expect "eval: an existing dest is refused without --reuse" 2 bash "$ev/eval-blind.sh" c1 "$tmp/blind"
+REVIEW_FILE="$tmp/REVIEW.md" expect "eval: --reuse a blind worktree" 0 bash "$ev/eval-blind.sh" --reuse c1 "$tmp/blind"
+contains "eval: --reuse says so" "reused the worktree"
+if [ ! -e "$tmp/blind/left-behind.txt" ] && ! grep -q dirty "$tmp/blind/a.txt" && grep -q "keep this" "$tmp/blind/REVIEW.md" && [ -f "$tmp/blind/.review-loop/.blind-worktree" ] && [ ! -e "$tmp/blind/evals" ]; then pass; else fail "eval: --reuse removes leftovers, resets tracked files, writes REVIEW.md again and keeps the marker"; fi
+mkdir -p "$tmp/notblind"; echo keep > "$tmp/notblind/x"
+REVIEW_FILE="$tmp/REVIEW.md" expect "eval: --reuse refuses a directory it did not make" 2 bash "$ev/eval-blind.sh" --reuse c1 "$tmp/notblind"
+if [ -f "$tmp/notblind/x" ]; then pass; else fail "eval: --reuse leaves a foreign directory alone"; fi
+rm -rf "$tmp/notblind"
+git worktree remove --force "$tmp/blind" 2>/dev/null
+REVIEW_FILE="$tmp/REVIEW.md" expect "eval: --reuse with no dest yet makes one" 0 bash "$ev/eval-blind.sh" --reuse c1 "$tmp/blind"
 git worktree remove --force "$tmp/blind" 2>/dev/null
 # archive mode, and a group tag in a case
 printf 'Groups: g1\n' >> "$EVALS_DIR/c1/case.md"
@@ -177,6 +294,74 @@ if command -v node >/dev/null 2>&1; then
   out="$(timeout 60 node "$here/tests/fake-proxy-check.mjs" "$thr/fetch-threads.mjs" 2>&1)"
   contains "threads: the fetcher asks the proxy to CONNECT" "CONNECT api.github.com:443"
   contains "threads: and then talks TLS through the tunnel, not straight to GitHub (was: dialled GitHub directly)" "TLS HANDSHAKE THROUGH THE TUNNEL: yes"
+
+  # top-level comments: review bodies and conversation comments become threads with no path; the author's own, bots and empty bodies don't
+  sed 's/}}$//' "$tmp/response.json" > "$tmp/response-top.json"
+  cat >> "$tmp/response-top.json" <<JSON
+},"toplevel":{"7":{
+  "reviews":[{"id":"PRR_1","body":"Please split this into two PRs.","state":"CHANGES_REQUESTED","author":{"login":"riju"},"submittedAt":"2026-10-02T00:00:00Z","commit":{"oid":"$A"}},
+             {"id":"PRR_2","body":"","state":"APPROVED","author":{"login":"riju"},"submittedAt":"2026-10-03T00:00:00Z","commit":{"oid":"$B"}},
+             {"id":"PRR_3","body":"Copilot reviewed 2 files.","state":"COMMENTED","author":{"login":"copilot-pull-request-reviewer"},"submittedAt":"2026-10-02T00:00:00Z","commit":{"oid":"$B"}}],
+  "comments":[{"id":"IC_1","body":"Does this need a spec change first?","author":{"login":"dana"},"createdAt":"2026-10-05T00:00:00Z"},
+              {"id":"IC_2","body":"Thanks, done.","author":{"login":"alice"},"createdAt":"2026-10-06T00:00:00Z"},
+              {"id":"IC_3","body":"Preview built.","author":{"login":"pr-preview[bot]"},"createdAt":"2026-10-06T00:00:00Z"}],
+  "commits":[{"commit":{"oid":"$A","committedDate":"2026-09-30T00:00:00Z"}},{"commit":{"oid":"$B","committedDate":"2026-10-04T00:00:00Z"}}]}}}
+JSON
+  expect "threads: top-level comments are exported" 0 node "$thr/fetch-threads.mjs" --repo o/r --author alice --response-file "$tmp/response-top.json" --out "$tmp/top.jsonl"
+  contains "threads: and counted in the progress" "plus 2 top-level comment(s)"
+  if [ "$(wc -l < "$tmp/top.jsonl" | tr -d ' ')" = 4 ]; then pass; else fail "threads: two line threads and two top-level comments. Got: $(cat "$tmp/top.jsonl")"; fi
+  if grep -q '"thread_id":"PRR_1","kind":"review","status":"open","path":"".*"commit_reviewed":"'"$A"'".*"body":"\[CHANGES_REQUESTED\] Please split' "$tmp/top.jsonl"; then pass; else fail "threads: a review body, with its state and the commit it was made on"; fi
+  if grep -q '"thread_id":"IC_1","kind":"conversation".*"commit_reviewed":"'"$B"'".*"author":"dana"' "$tmp/top.jsonl"; then pass; else fail "threads: a conversation comment, on the last commit before it"; fi
+  if grep -q 'PRR_2\|PRR_3\|IC_2\|IC_3' "$tmp/top.jsonl"; then fail "threads: an empty review, a bot or the author's own comment was exported"; else pass; fi
+  expect "threads: --no-top-level leaves them out" 0 node "$thr/fetch-threads.mjs" --repo o/r --author alice --response-file "$tmp/response-top.json" --out "$tmp/notop.jsonl" --no-top-level
+  if [ "$(wc -l < "$tmp/notop.jsonl" | tr -d ' ')" = 2 ]; then pass; else fail "threads: --no-top-level exports only the line threads"; fi
+  expect "threads: a top-level comment goes into the ledger" 0 node "$thr/threads.mjs" ingest "$tmp/top.jsonl" --ledger "$tmp/topledger.json"
+  expect "threads: and is listed as about the whole change" 0 node "$thr/threads.mjs" list --ledger "$tmp/topledger.json"
+  contains "threads: no file, no line" "(whole change)"
+
+  # the Gerrit exporter: one change at patchset 2 with three threads (fixture shape from the Gerrit REST documentation)
+  cat > "$tmp/gerrit.json" <<'JSON'
+)]}'
+{ "changes": [ { "project": "devtools/devtools-frontend", "_number": 4242, "subject": "Fix the panel", "branch": "main", "topic": "panel",
+    "owner": { "username": "alice", "email": "alice@example.com" }, "current_revision": "bbbb",
+    "revisions": { "aaaa": { "_number": 1 }, "bbbb": { "_number": 2, "commit": { "parents": [ { "commit": "0000" } ] } } } } ],
+  "comments": { "4242": {
+    "front_end/panel.ts": [
+      { "id": "c1", "patch_set": 1, "line": 10, "message": "This leaks the listener.", "unresolved": true, "updated": "2026-11-01 10:00:00.000000000", "author": { "username": "bob" } },
+      { "id": "c2", "patch_set": 1, "in_reply_to": "c1", "message": "Will fix.", "unresolved": true, "updated": "2026-11-01 11:00:00.000000000", "author": { "username": "alice" } },
+      { "id": "c3", "patch_set": 2, "line": 20, "range": { "start_line": 18, "end_line": 20 }, "commit_id": "bbbb", "message": "Off by one.", "unresolved": true, "updated": "2026-11-02 09:00:00.000000000", "author": { "name": "Carol" } },
+      { "id": "c4", "patch_set": 2, "in_reply_to": "c3", "message": "Done", "unresolved": false, "updated": "2026-11-02 10:00:00.000000000", "author": { "username": "alice" } } ],
+    "/PATCHSET_LEVEL": [
+      { "id": "c5", "patch_set": 2, "message": "Needs a test.", "unresolved": true, "updated": "2026-11-02 12:00:00.000000000", "author": { "username": "bob" } } ] } } }
+JSON
+  expect "gerrit: --gerrit is required" 2 node "$thr/fetch-gerrit.mjs" --query x --response-file "$tmp/gerrit.json" --out "$tmp/g0.jsonl"
+  expect "gerrit: --query is required" 2 node "$thr/fetch-gerrit.mjs" --gerrit example.com --response-file "$tmp/gerrit.json" --out "$tmp/g0.jsonl"
+  expect "gerrit: unresolved threads" 0 node "$thr/fetch-gerrit.mjs" --gerrit example.com --query x --response-file "$tmp/gerrit.json" --out "$tmp/g1.jsonl"
+  if [ "$(wc -l < "$tmp/g1.jsonl" | tr -d ' ')" = 2 ]; then pass; else fail "gerrit: two unresolved threads (the resolved one is left out). Got: $(cat "$tmp/g1.jsonl")"; fi
+  if grep -q '"thread_id":"gerrit:example.com:c1".*"status":"outdated".*"path":"front_end/panel.ts","line":10.*"commit_reviewed":"aaaa".*"author":"bob"' "$tmp/g1.jsonl"; then pass; else fail "gerrit: a thread on an older patchset is outdated, and reviewed on that patchset's commit"; fi
+  if grep -q '"thread_id":"gerrit:example.com:c1".*"Will fix."' "$tmp/g1.jsonl"; then pass; else fail "gerrit: the reply is in the thread"; fi
+  if grep -q '"thread_id":"gerrit:example.com:c5".*"status":"open","path":""' "$tmp/g1.jsonl"; then pass; else fail "gerrit: a patchset-level comment is open with no path"; fi
+  if grep -q '"repo":"devtools/devtools-frontend","pr":4242,"pr_title":"Fix the panel","pr_author":"alice","branch":"panel","base_ref":"main","head_sha":"bbbb","base_sha":"0000"' "$tmp/g1.jsonl"; then pass; else fail "gerrit: the change fields"; fi
+  expect "gerrit: --all-threads" 0 node "$thr/fetch-gerrit.mjs" --gerrit example.com --query x --all-threads --response-file "$tmp/gerrit.json" --out "$tmp/g2.jsonl"
+  if grep -q '"thread_id":"gerrit:example.com:c3".*"status":"resolved".*"line":20,"start_line":18.*"author":"Carol"' "$tmp/g2.jsonl"; then pass; else fail "gerrit: a thread whose last comment is resolved is resolved, with its range"; fi
+  expect "gerrit: the ledger takes the export" 0 node "$thr/threads.mjs" ingest "$tmp/g2.jsonl" --ledger "$tmp/gledger.json"
+  contains "gerrit: three new threads in the ledger" "3 new"
+
+  # change messages: what people write in the Reply box; Gerrit's own messages, the owner's, bots and bare votes are left out
+  sed 's/"current_revision": "bbbb",/"current_revision": "bbbb", "messages": [\
+      { "id": "m1", "tag": "autogenerated:gerrit:newPatchSet", "message": "Uploaded patch set 2.", "_revision_number": 2, "date": "2026-11-02 08:00:00.000000000", "author": { "username": "alice" } },\
+      { "id": "m2", "message": "Patch Set 1: Code-Review-1\\n\\nThis belongs in the model, not the view.", "_revision_number": 1, "date": "2026-11-01 12:00:00.000000000", "author": { "username": "dave" } },\
+      { "id": "m3", "message": "Patch Set 2:\\n\\n(2 comments)", "_revision_number": 2, "date": "2026-11-02 12:00:00.000000000", "author": { "username": "bob" } },\
+      { "id": "m4", "message": "Patch Set 2:\\n\\nDone, PTAL.", "_revision_number": 2, "date": "2026-11-02 13:00:00.000000000", "author": { "username": "alice" } },\
+      { "id": "m5", "message": "Patch Set 2: Commit-Queue+1\\n\\nDry run failed.", "_revision_number": 2, "date": "2026-11-02 14:00:00.000000000", "author": { "name": "Chromium LUCI CQ", "tags": [ "SERVICE_USER" ] } } ],/' "$tmp/gerrit.json" > "$tmp/gerrit-msg.json"
+  expect "gerrit: change messages are exported" 0 node "$thr/fetch-gerrit.mjs" --gerrit example.com --query x --response-file "$tmp/gerrit-msg.json" --out "$tmp/gm.jsonl"
+  if grep -q '"thread_id":"gerrit:example.com:msg:m2","kind":"conversation","status":"open","path":"".*"commit_reviewed":"aaaa","author":"dave".*"body":"\[Code-Review-1\] This belongs in the model' "$tmp/gm.jsonl"; then pass; else fail "gerrit: a Reply-box message with its vote, on its patchset's commit. Got: $(grep msg "$tmp/gm.jsonl")"; fi
+  if [ "$(grep -c ':msg:' "$tmp/gm.jsonl")" = 1 ]; then pass; else fail "gerrit: only the one message (no autogenerated, bare-comment-count, owner or service-account messages)"; fi
+  expect "gerrit: --no-top-level leaves them out" 0 node "$thr/fetch-gerrit.mjs" --gerrit example.com --query x --response-file "$tmp/gerrit-msg.json" --out "$tmp/gm2.jsonl" --no-top-level
+  if grep -q ':msg:' "$tmp/gm2.jsonl"; then fail "gerrit: --no-top-level still exported a change message"; else pass; fi
+  out="$(GERRIT_USER=x GERRIT_PASSWORD=x timeout 60 node "$here/tests/fake-proxy-check.mjs" "$thr/fetch-gerrit.mjs" --gerrit gerrit.example.com --query x 2>&1)"
+  contains "gerrit: the exporter goes through the proxy too" "CONNECT gerrit.example.com:443"
+  contains "gerrit: and talks TLS through the tunnel" "TLS HANDSHAKE THROUGH THE TUNNEL: yes"
 
   export THREADS_LEDGER="$tmp/ledger.json" REVIEWS_DIR="$tmp/reviews"; mkdir -p "$REVIEWS_DIR"
   # the older markdown export (Windows line endings) is read into the same records
@@ -231,6 +416,28 @@ nothing-like-it	fixed
   if [ -n "$case_dir" ] && grep -q "^Range: $A\.\.$B$" "$case_dir/case.md" && grep -q '^F1 | a.txt:1 | ? | This throws on a wrong type.' "$case_dir/case.md" && ! grep -q "Already resolved" "$case_dir/case.md" && ! grep -q "b.txt" "$case_dir/case.md"; then pass; else fail "threads: a case with the range base..reviewed commit and only the verified finding (not the resolved one, not the undecided one)"; fi
   expect "threads: an existing case is not overwritten" 0 node "$thr/threads.mjs" cases --evals "$tmp/ev" --repo-dir "$tmp" --prefix t-
   contains "threads: the existing case is skipped" "exists"
+
+  # comments no export carries (an email, a chat, a meeting), added by the triage skill
+  ml="$tmp/manual-ledger.json"
+  printf '{"body":"Put this in the model, not the view.","author":"an OWNER","path":"a.txt","line":1,"commit":"%s","base":"%s","source":"email"}\n{"body":"Needs a design doc first.","author":"dana","source":"meeting","verdict":"deferred","note":"after the offsite"}\n' "$B" "$A" > "$tmp/add.jsonl"
+  expect "threads: add takes comments from a file" 0 node "$thr/threads.mjs" add "$tmp/add.jsonl" --ledger "$ml"
+  contains "threads: add says how many" "2 comment(s) added"
+  if node -e 'const l=require(process.argv[1]);const v=Object.entries(l);const m=v.find(([k,e])=>e.source==="email");const d=v.find(([k,e])=>e.source==="meeting");process.exit(m&&m[0].startsWith("manual:")&&m[1].manual&&m[1].commit_reviewed===process.argv[2]&&m[1].base_sha===process.argv[3]&&m[1].verdict==="new"&&d&&d[1].verdict==="deferred"&&d[1].note==="after the offsite"&&d[1].commit_reviewed.length===40?0:1)' "$ml" "$B" "$A"; then pass; else fail "threads: add stores the place, the commits, the source and a confirmed verdict (commit defaults to HEAD)"; fi
+  expect "threads: adding the same comments again changes nothing" 0 node "$thr/threads.mjs" add "$tmp/add.jsonl" --ledger "$ml"
+  contains "threads: both already there" "0 comment(s) added, 2 already there"
+  printf '{"body":"ok","author":"x"}\n{"body":"","author":"y"}\n' > "$tmp/add-bad.jsonl"
+  expect "threads: a comment without text is refused" 2 node "$thr/threads.mjs" add "$tmp/add-bad.jsonl" --ledger "$ml"
+  printf '{"body":"ok","author":"x"}\n{"body":"b","author":"y","commit":"no-such-commit"}\n' > "$tmp/add-bad2.jsonl"
+  expect "threads: an unknown commit is refused" 2 node "$thr/threads.mjs" add "$tmp/add-bad2.jsonl" --ledger "$ml"
+  expect "threads: and nothing of a refused file was added" 0 node "$thr/threads.mjs" list --ledger "$ml"
+  contains "threads: still two" "2 thread(s)"
+  expect "threads: a full export does not mark added comments gone" 0 node "$thr/threads.mjs" ingest "$tmp/t1.jsonl" --full --ledger "$ml"
+  contains "threads: nothing gone" "0 no longer exported"
+  expect "threads: the worksheet shows where an added comment came from" 0 node "$thr/threads.mjs" worksheet --ledger "$ml"
+  contains "threads: its source instead of a pull request" "(email)"
+  node "$thr/threads.mjs" verdict "$(node -e 'const l=require(process.argv[1]);console.log(Object.keys(l).find(k=>l[k].source==="email"))' "$ml")" fixed --commit "$B" --ledger "$ml" >/dev/null
+  expect "threads: a fixed added comment becomes a case" 0 node "$thr/threads.mjs" cases --evals "$tmp/ev-manual" --repo-dir "$tmp" --ledger "$ml"
+  if grep -q "added by hand" "$tmp"/ev-manual/thr-manual-*/case.md 2>/dev/null && grep -q '^F1 | a.txt:1 | ? | Put this in the model' "$tmp"/ev-manual/thr-manual-*/case.md; then pass; else fail "threads: a case from an added comment, named thr-manual-<commit>"; fi
   unset THREADS_LEDGER REVIEWS_DIR
 else
   echo "skipping the threads tests: node is needed"
@@ -322,11 +529,122 @@ REVIEW_GATE_FILE="$tmp/REVIEW.gate" expect "depth: a path pattern of REVIEW.gate
 contains "depth: from REVIEW.gate" "depth: multipass"
 expect "depth: a bad ref fails" 2 d nope HEAD
 
+# --- per-directory rules (review-rules.sh) and the private .review-loop/ folder
+newrepo; unset REVIEW_GATE_FILE REVIEW_GUARD_PATHS REVIEW_FILE REVIEW_TREE REVIEWS_DIR EVALS_DIR
+home="$tmp/home"; mkdir -p "$home"
+mkdir -p comp/a/b other; echo x > comp/a/b/x.c; echo x > other/y.c; echo x > comp/a/login.c; echo x > other/login.c
+printf '# Root rules\n- root line\n' > REVIEW.md
+printf '# comp/a rules\n- committed a line\n' > comp/a/REVIEW.md
+git add .; git commit -qm files
+r() { bash "$pp/review-rules.sh" "$@"; }
+echo more >> comp/a/b/x.c; git commit -qam deep
+mkdir -p "$tmp/tree/comp/a/b"; printf -- '- private b line\n' > "$tmp/tree/comp/a/b/REVIEW.md"
+REVIEW_TREE="$tmp/tree" expect "rules: a change deep in comp/a/b" 0 r HEAD~1 HEAD
+contains "rules: the root file" "root line"
+contains "rules: the committed directory file" "committed a line"
+contains "rules: the private tree file" "private b line"
+case "$out" in *"root line"*"committed a line"*"private b line"*) pass ;; *) fail "rules: root first, then from the top down" ;; esac
+echo more >> other/y.c; git commit -qam other
+REVIEW_TREE="$tmp/tree" expect "rules: a change elsewhere" 0 r HEAD~1 HEAD
+case "$out" in *"committed a line"*|*"private b line"*) fail "rules: comp/a's rules apply only under comp/a" ;; *) pass ;; esac
+REVIEW_TREE="$tmp/tree" expect "rules: files" 0 r files HEAD~2 HEAD~1
+if [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 3 ]; then pass; else fail "rules: three files apply to the deep change. Got: $out"; fi
+expect "rules: a bad ref" 2 r nope HEAD
+# a directory's REVIEW.gate matches paths below that directory
+mkdir -p "$tmp/tree/comp/a"; printf 'Auth ## ^login\\.c$\n' > "$tmp/tree/comp/a/REVIEW.gate"
+printf 'comp/a/login.c\nother/login.c\ncomp/a/b/login.c\n' > "$tmp/paths"
+out="$(REVIEW_TREE="$tmp/tree" r guards < "$tmp/paths")"
+if [ "$out" = "$(printf 'Auth\tcomp/a/login.c')" ]; then pass; else fail "rules: a directory's guard matches relative to it, and only under it. Got: $out"; fi
+echo one >> comp/a/login.c; git commit -qam guarded
+REVIEW_TREE="$tmp/tree" expect "depth: a guard from a directory's REVIEW.gate" 0 bash "$pp/review-depth.sh" HEAD~1 HEAD
+contains "depth: per-directory guard makes it multipass" "depth: multipass"
+echo one >> other/login.c; git commit -qam unguarded
+REVIEW_TREE="$tmp/tree" expect "depth: the same file name elsewhere" 0 bash "$pp/review-depth.sh" HEAD~1 HEAD
+contains "depth: not a guard outside the directory" "depth: single"
+mkdir -p "$tmp/reviews"
+printf 'Reviewed-range: %s..%s\nOpen: 0\n' "$(git rev-parse HEAD~3)" "$(git rev-parse HEAD)" > "$tmp/reviews/r.md"
+REVIEW_TREE="$tmp/tree" REVIEWS_DIR="$tmp/reviews" expect "gate: a per-directory required line is missing" 1 bash "$pp/review-gate.sh" HEAD~3 HEAD
+contains "gate: names the line" "'Auth: checked'"
+contains "gate: names the directory" "under comp/a/"
+echo "Auth: checked" >> "$tmp/reviews/r.md"
+REVIEW_TREE="$tmp/tree" REVIEWS_DIR="$tmp/reviews" expect "gate: the per-directory line is there" 0 bash "$pp/review-gate.sh" HEAD~3 HEAD
+printf 'Auth without separator\n' > "$tmp/tree/comp/a/REVIEW.gate"
+REVIEW_TREE="$tmp/tree" REVIEWS_DIR="$tmp/reviews" expect "gate: a malformed directory gate file is refused" 2 bash "$pp/review-gate.sh" HEAD~3 HEAD
+rm -rf "$tmp/tree" "$tmp/reviews" "$tmp/paths"
+
+# init --private: a hidden folder git ignores in this clone only
+git rm -q REVIEW.md; git commit -qm "no root REVIEW.md"
+expect "private: init --private" 0 env HOME="$home" bash "$rl" init --private
+for f in .review-loop/REVIEW.md .review-loop/REVIEW.sweeps .review-loop/REVIEW.gate .review-loop/reviews .review-loop/tree; do
+  if [ -e "$tmp/$f" ]; then pass; else fail "private: created $f"; fi
+done
+if [ -z "$(git status --porcelain)" ]; then pass; else fail "private: git status stays clean. Got: $(git status --porcelain)"; fi
+if grep -qx '/.review-loop/' .git/info/exclude; then pass; else fail "private: the exclude line is in .git/info/exclude"; fi
+expect "private: init --private twice" 0 env HOME="$home" bash "$rl" init --private
+if [ "$(grep -cx '/.review-loop/' .git/info/exclude)" = 1 ]; then pass; else fail "private: the exclude line is added once"; fi
+expect "private: --private and --vscode together are refused" 2 env HOME="$home" bash "$rl" init --private --vscode
+out="$(env HOME="$home" bash "$rl" doctor 2>&1)"   # no skills in this scratch HOME, so doctor exits 1: only its lines are checked
+contains "private: doctor names the folder" "/.review-loop"
+contains "private: doctor checks it is ignored" "ok         git ignores it"
+contains "private: doctor checks nothing is tracked" "ok         nothing in it is tracked"
+contains "private: doctor uses the private REVIEW.md" "/.review-loop/REVIEW.md)"
+cp .git/info/exclude "$tmp/exclude.bak"; grep -vx '/.review-loop/' "$tmp/exclude.bak" > .git/info/exclude
+out="$(env HOME="$home" bash "$rl" doctor 2>&1)"
+contains "private: doctor says when git would commit the folder" "MISSING    git ignores it"
+cp "$tmp/exclude.bak" .git/info/exclude
+printf -- '- private root line\n' >> .review-loop/REVIEW.md
+mkdir -p .review-loop/tree/comp/a; printf -- '- private a line\n' > .review-loop/tree/comp/a/REVIEW.md
+expect "private: rules through the command" 0 env HOME="$home" bash "$rl" rules HEAD~3 HEAD~2
+contains "private: the private root file" "private root line"
+contains "private: the private tree, found without settings" "private a line"
+expect "private: score writes into the private folder" 0 env HOME="$home" bash "$rl" score add 1 x 1 0 0
+if [ -f .review-loop/reviews/score.tsv ] && [ ! -e reviews ]; then pass; else fail "private: score.tsv is in .review-loop/reviews"; fi
+# from a linked worktree, the main checkout's private folder is used
+git worktree add -q --detach "$tmp/wt" HEAD
+out="$(cd "$tmp/wt" && env HOME="$home" bash "$rl" rules HEAD~3 HEAD~2 2>&1)"
+contains "private: a worktree finds the main checkout's folder" "private a line"
+git worktree remove --force "$tmp/wt"
+# a blind run gets the merged rules and an empty private folder of its own
+mkdir -p .review-loop/evals
+printf -- '- keep me\n- leak case:c1\n' >> .review-loop/tree/comp/a/REVIEW.md
+expect "private: eval case" 0 env HOME="$home" bash "$rl" eval case new c1 HEAD~3 HEAD~2
+expect "private: blind run" 0 env HOME="$home" bash "$rl" eval blind c1 "$tmp/blind"
+if grep -q "keep me" "$tmp/blind/REVIEW.md" && grep -q "private root line" "$tmp/blind/REVIEW.md" && ! grep -q "leak" "$tmp/blind/REVIEW.md"; then pass; else fail "private: the blind REVIEW.md merges root and tree and drops the case's lines"; fi
+if [ -d "$tmp/blind/.review-loop" ]; then pass; else fail "private: a blind worktree gets its own .review-loop/"; fi
+(cd "$tmp/blind" && env HOME="$home" bash "$rl" doctor) > "$tmp/blind-doctor" 2>&1
+if grep -q "private folder .*/blind/.review-loop" "$tmp/blind-doctor" && ! grep -q "eval case" "$tmp/blind-doctor"; then pass; else fail "private: inside a blind worktree the main checkout's folder (and its evals) is not used. Got: $(cat "$tmp/blind-doctor")"; fi
+git worktree remove --force "$tmp/blind"
+
+# --- stale rules: a private rule file left behind by a move, a guard that matches nothing
+newrepo
+mkdir -p comp/old; echo x > comp/old/f.c; git add .; git commit -qm old
+mkdir -p "$tmp/tree/comp/old" "$tmp/tree/comp"; printf -- '- old rule\n' > "$tmp/tree/comp/old/REVIEW.md"
+printf 'Live ## \\.c$\nDead ## ^nothing/\n' > "$tmp/tree/comp/REVIEW.gate"
+out="$(REVIEW_TREE="$tmp/tree" bash "$pp/review-rules.sh" stale 2>&1)"; st=$?
+if [ "$st" -eq 1 ] && [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ]; then pass; else fail "stale: before the move only the dead guard is stale (exit $st). Got: $out"; fi
+contains "stale: names the dead guard" 'guard "Dead" matches no tracked file'
+git mv comp/old comp/new; git commit -qm move
+out="$(REVIEW_TREE="$tmp/tree" bash "$pp/review-rules.sh" stale dirs 2>&1)"; st=$?
+if [ "$st" -eq 1 ]; then pass; else fail "stale: a moved directory is found (exit $st)"; fi
+contains "stale: names the gone directory" "no tracked directory comp/old"
+contains "stale: says where it went" "moved to comp/new?"
+case "$out" in *Dead*) fail "stale dirs: does not look at guards" ;; *) pass ;; esac
+mkdir -p "$tmp/tree/comp/new"; mv "$tmp/tree/comp/old/REVIEW.md" "$tmp/tree/comp/new/"; rmdir "$tmp/tree/comp/old"
+printf 'Live ## \\.c$\n' > "$tmp/tree/comp/REVIEW.gate"
+REVIEW_TREE="$tmp/tree" expect "stale: nothing once the file follows the move" 0 bash "$pp/review-rules.sh" stale
+mkdir -p .review-loop; mv "$tmp/tree" .review-loop/tree; echo '/.review-loop/' >> .git/info/exclude
+mkdir -p .review-loop/tree/gone; echo r > .review-loop/tree/gone/REVIEW.md
+out="$(env HOME="$home" bash "$rl" doctor 2>&1)"
+contains "stale: doctor reports it" "STALE    "
+contains "stale: doctor names the directory" "no tracked directory gone"
+
 # --- the skills themselves: what the Agent Skills specification and skill linters (such as waza's `check`) look at
 for sd in "$here"/skills/*/; do
   s="$(basename "$sd")"; f="$sd/SKILL.md"
-  name="$(sed -n 's/^name: *//p' "$f" | head -1 | tr -d '')"
-  desc="$(sed -n 's/^description: *//p' "$f" | head -1 | tr -d '')"
+  name="$(sed -n 's/^name: *//p' "$f" | head -1 | tr -d '
+')"
+  desc="$(sed -n 's/^description: *//p' "$f" | head -1 | tr -d '
+')"
   if [ "$name" = "$s" ] && printf '%s' "$name" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$' && [ "${#name}" -le 64 ]; then pass; else fail "skill $s: name '$name' must be lowercase letters, digits and single hyphens, at most 64 characters, and equal the folder name"; fi
   if [ -n "$desc" ] && [ "${#desc}" -le 1024 ]; then pass; else fail "skill $s: description must be 1 to 1024 characters (it is ${#desc})"; fi
   if [ "$(wc -l < "$f" | tr -d ' ')" -le 500 ]; then pass; else fail "skill $s: SKILL.md is over 500 lines; move detail into references/"; fi

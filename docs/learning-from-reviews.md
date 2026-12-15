@@ -47,7 +47,7 @@ If this machine can reach GitHub:
 
     review-loop threads sync --repo owner/name
 
-It downloads the unresolved and outdated threads of your open pull requests and records them. Add `--author login` to keep only the pull requests of one author, `--all-threads` to include resolved ones, `--quiet` to silence the progress lines. Running it again only adds what is new.
+It downloads the unresolved and outdated threads of your open pull requests and records them, along with the top-level comments: the text of each review ("Request changes: split this up") and the comments in the conversation. Those are often where the pushback on the change as a whole is. Your own comments and bots' are left out. `--no-top-level` skips them. Add `--author login` to keep only the pull requests of one author, `--all-threads` to include resolved ones, `--quiet` to silence the progress lines. Running it again only adds what is new.
 
 If the machine you work on cannot reach GitHub, do it in two parts. On a machine that can:
 
@@ -58,6 +58,12 @@ Copy `threads.jsonl` over, then where the work is:
     review-loop threads ingest threads.jsonl --full
 
 (`--full` says the export is the complete set of open threads, so anything missing from it is marked gone.) That split is the only difference between `sync` and `fetch` plus `ingest`.
+
+On Gerrit, give the host and a search instead of `--repo`:
+
+    review-loop threads sync --gerrit chromium-review.googlesource.com --query "owner:self status:open"
+
+It reads the comments of every patchset, so a thread raised on patchset 2 and answered on patchset 5 arrives whole. It also reads what people write in the Reply box, with the vote they gave, since an OWNER's -1 often comes with no comment on any line. Anonymous access is enough for public changes. Otherwise it signs in with `GERRIT_USER` and `GERRIT_PASSWORD`, or with your `~/.gitcookies`. Everything after the fetch works as on GitHub. I haven't run it against a live Gerrit yet, so expect the first run to turn up a field that comes back different from the documentation. The format it writes is in [threads.md](../skills/retro/references/threads.md).
 
 Each time a new export arrives, `review-loop threads status threads.jsonl` does the ingest and answers "what is new?" in one go: the new threads (marked +) and everything still undecided, per pull request, plus how many are marked `missed`.
 
@@ -72,6 +78,8 @@ One row per undecided thread: the pull request, file and line, what the reviewer
 A verdict is your decision about one thread, saved so it is never asked twice.
 
 **Let the agent do the reading: `/triage`.** It reads every undecided thread against the code the reviewer saw and the code now, proposes a verdict for each with a line of evidence (the fixing commit, the report entry, the reason the comment is wrong), and shows one table. You say "apply all" or name the ids to change; it records the confirmed ones in a single call (`review-loop threads verdict --batch`). Nothing is recorded that you did not confirm, nothing is posted to GitHub, no code is changed. Comments from people are marked as your judgement, and a thread it cannot confirm is left undecided. You start it yourself (`/triage`, or `/triage 123` for one pull request).
+
+Comments that never reach GitHub or Gerrit count too: an OWNER's email, a chat, notes from a meeting. Paste them into `/triage`, or give it a screenshot. It picks out each point, finds the code it's about and puts it in the same table with a proposed verdict. When you confirm, it adds them to the ledger with `review-loop threads add`, and from then on they're treated like any other thread, eval cases included.
 
 **Or by hand.** Refer to a thread by the first characters of its id, as the worksheet shows it.
 
@@ -101,7 +109,7 @@ Replace `26` with whatever names the round (or give PR numbers, or the path of a
 
     review-loop threads cases --evals evals --repo-dir . --tag
 
-turns the threads you marked `fixed` into eval cases: a commit range and the finding it should contain. Then in the agent `/review-eval` replays the reviewer on those cases and records how many it finds (recall) and how many extra claims were wrong (noise). Use it to check that a change to the review setup helped. It costs allowance and you start it yourself. See [`skills/review-eval/SKILL.md`](../skills/review-eval/SKILL.md).
+turns the threads you marked `fixed` into eval cases: a commit range and the finding it should contain. Then in the agent `/review-eval` replays the reviewer on those cases and records how many it finds (recall) and how many extra claims were wrong (noise). Use it to check that a change to the review setup helped. It costs allowance and you start it yourself. `review-loop eval find` gets more cases from the fixes and reverts in git. [Measuring the reviewer](measuring-the-reviewer.md) has the whole walkthrough.
 
 ## Where things are kept
 
@@ -113,7 +121,7 @@ turns the threads you marked `fixed` into eval cases: a commit range and the fin
 - **A timeout or `connect ETIMEOUT`.** You are behind a proxy that is not in `HTTPS_PROXY`. Set it (the fetch prints the proxy it uses, host and port only) and run again.
 - **Authentication error.** No token found: set `GH_TOKEN`, or sign in to git for github.com. The fetch prints where the token came from.
 - **Nothing new.** Expected on a second run; only unseen threads are added.
-- **No `node`.** Only the `threads` commands need it; everything else is bash and git.
+- **No `node`.** Only the `threads` commands and `eval find` need it; everything else is bash and git.
 
 The fetch has been tested against a recorded response and against a proxy, and has been run once live. Treat the first runs on your repository as the real test.
 

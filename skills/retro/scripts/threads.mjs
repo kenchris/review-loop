@@ -2,6 +2,7 @@
 // Work with the review threads exported by fetch-threads.ps1 (threads.jsonl), offline. Node only, no packages.
 //
 //   threads.mjs import-md <export.md> [--out f]           the older markdown export as threads.jsonl, so it can be ingested
+//   threads.mjs add <comments.jsonl> [--repo-dir d]       review comments no export carries (email, chat, meeting), one JSON per line
 //   threads.mjs ingest <threads.jsonl>                    add new threads to the ledger, update the status of known ones, report what changed
 //   threads.mjs status <threads.jsonl>                    ingest, then say what is new and what is still undecided, per pull request
 //   threads.mjs list [--verdict v] [--pr n] [--status s]  show the ledger
@@ -18,6 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 const argv = process.argv.slice(2);
 const cmd = argv.shift();
@@ -48,6 +50,8 @@ const firstSentence = (s, n) => {
   return m > 0 && m < n ? t.slice(0, m + 1) : t.slice(0, n);
 };
 const short = (id) => id.slice(-8);
+const at = (e) => (e.path ? `${String(e.path).replace(/\\/g, '/')}:${e.line ?? ''}` : '(whole change)');
+const where_ = (e) => (e.pr != null && e.pr !== '' ? `#${e.pr}` : `(${e.source || 'by hand'})`);
 const git = (args, dir) => execFileSync('git', args, { cwd: dir || process.cwd(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 const gitOk = (args, dir) => { try { git(args, dir); return true; } catch { return false; } };
 
@@ -74,7 +78,7 @@ function ingest() {
     const core = {
       repo: t.repo, pr: t.pr, pr_title: t.pr_title, branch: t.branch, base_ref: t.base_ref, head_sha: t.head_sha, base_sha: t.base_sha,
       path: t.path, line: t.line, start_line: t.start_line, status: t.status, author: t.author, commit_reviewed: t.commit_reviewed,
-      created_at: t.created_at, body: t.body, replies: Math.max(0, (t.comments || []).length - 1),
+      kind: t.kind || 'line', created_at: t.created_at, body: t.body, replies: Math.max(0, (t.comments || []).length - 1),
       bot: /\[bot\]|copilot/i.test(t.author || ''),
     };
     const e = ledger[t.thread_id];
@@ -90,6 +94,8 @@ function ingest() {
   const gone = [];
   for (const [id, e] of Object.entries(ledger)) {
     // With --full the export is the complete set of open threads, so anything not in it is gone now; otherwise a thread first seen today is kept.
+    // A comment added by hand is never in an export, so an export says nothing about it.
+    if (e.manual) continue;
     if (!seen.has(id) && !e.gone && (opt.full || e.last_seen !== today)) { e.gone = true; gone.push(id); }
   }
   saveLedger(ledger);
@@ -115,7 +121,7 @@ function status() {
   } else {
     for (const pr of [...byPr.keys()].sort((a, b) => a - b)) {
       const rows = byPr.get(pr);
-      console.log(`#${pr}: ${rows.length} undecided, ${rows.filter(([id]) => fresh.has(id)).length} new`);
+      console.log(`${pr != null && pr !== '' ? '#' + pr : '(added by hand)'}: ${rows.length} undecided, ${rows.filter(([id]) => fresh.has(id)).length} new`);
       for (const [id, e] of rows) {
         console.log(`  ${fresh.has(id) ? '+' : ' '} ${short(id)}  ${e.path || '(no file)'}:${e.line ?? ''}  ${e.author}  ${firstSentence(e.body, 90)}`);
       }
@@ -166,9 +172,57 @@ function list() {
   const rows = Object.entries(ledger).filter(([, e]) =>
     (!opt.verdict || e.verdict === opt.verdict) && (!opt.pr || String(e.pr) === String(opt.pr)) && (!opt.status || e.status === opt.status));
   for (const [id, e] of rows) {
-    console.log(`${short(id)}  #${e.pr}  ${e.path}:${e.line}  ${e.author}  ${e.status}${e.gone ? '/gone' : ''}  ${e.verdict}  ${firstSentence(e.body, 110)}`);
+    console.log(`${short(id)}  ${where_(e)}  ${at(e)}  ${e.author}  ${e.status}${e.gone ? '/gone' : ''}  ${e.verdict}  ${firstSentence(e.body, 110)}`);
   }
   console.log(`${rows.length} thread(s)`);
+}
+
+// Review comments that no export carries (an email, a chat, a meeting, a screenshot), added to the ledger by the triage skill.
+// One JSON object per line: body and author are required; path, line, commit (default HEAD), base, pr, repo, branch, source
+// ("email", "chat", ...), created_at, and optionally verdict, fixed_in and note when the decision is already confirmed.
+// Every line is checked before anything is written. The id is made from the commit, the place and the text, so adding the
+// same comment twice changes nothing.
+function add() {
+  const file = pos[0];
+  if (!file || !fs.existsSync(file)) die('usage: threads.mjs add <comments.jsonl>');
+  const repoDir = opt['repo-dir'] && opt['repo-dir'] !== true ? opt['repo-dir'] : process.cwd();
+  const sha = (ref, where) => {
+    try { return git(['rev-parse', '--verify', ref + '^{commit}'], repoDir); } catch { return die(`${where}: '${ref}' is not a commit in ${repoDir}`); }
+  };
+  const ledger = loadLedger();
+  const rows = [];
+  fs.readFileSync(file, 'utf8').split(/\r?\n/).forEach((l, i) => {
+    if (!l.trim()) return;
+    const where = `${file}:${i + 1}`;
+    let c;
+    try { c = JSON.parse(l.replace(/^﻿/, '')); } catch { die(`${where}: not JSON`); }
+    if (!oneLine(c.body)) die(`${where}: needs "body", the comment`);
+    if (!oneLine(c.author)) die(`${where}: needs "author", who made the comment`);
+    if (c.line != null && !Number.isInteger(c.line)) die(`${where}: "line" must be a whole number`);
+    const v = c.verdict || 'new';
+    if (!VERDICTS.includes(v)) die(`${where}: unknown verdict '${v}' (${VERDICTS.join('|')})`);
+    const commit = sha(c.commit || 'HEAD', where);
+    const base = c.base ? sha(c.base, where) : '';
+    const fixedIn = c.fixed_in ? sha(c.fixed_in, where) : '';
+    const id = 'manual:' + createHash('sha1').update([commit, c.path || '', c.line ?? '', oneLine(c.body)].join('\n')).digest('hex').slice(0, 12);
+    rows.push({ id, c, v, commit, base, fixedIn });
+  });
+  if (rows.length === 0) die(`${file}: no comments in it`);
+  let added = 0;
+  for (const { id, c, v, commit, base, fixedIn } of rows) {
+    if (ledger[id]) { console.log(`${short(id)} already in the ledger: ${c.path || '(no file)'}:${c.line ?? ''}`); continue; }
+    ledger[id] = {
+      repo: c.repo || '', pr: c.pr ?? null, pr_title: '', branch: c.branch || '', base_ref: '', head_sha: '', base_sha: base,
+      path: c.path || '', line: c.line ?? null, start_line: null, status: 'open', author: oneLine(c.author), commit_reviewed: commit,
+      created_at: c.created_at || today, body: String(c.body).trim(), replies: 0, bot: /\[bot\]|copilot/i.test(c.author),
+      manual: true, source: c.source || 'by hand', verdict: v, first_seen: today, last_seen: today,
+      ...(v !== 'new' ? { decided: today } : {}), ...(fixedIn ? { fixed_in: fixedIn } : {}), ...(oneLine(c.note) ? { note: oneLine(c.note) } : {}),
+    };
+    added++;
+    console.log(`${short(id)} added  ${c.path || '(no file)'}:${c.line ?? ''}  ${oneLine(c.author)}  ${v}  ${firstSentence(c.body, 80)}`);
+  }
+  saveLedger(ledger);
+  console.log(`${added} comment(s) added, ${rows.length - added} already there (${ledgerPath})`);
 }
 
 // Many decisions in one call (the triage skill uses it). Every line is checked before anything is written: one bad id or verdict stops the lot.
@@ -193,7 +247,7 @@ function batchVerdicts(file) {
   saveLedger(ledger);
   for (const r of rows) {
     const e = ledger[r.id];
-    console.log(`${short(r.id)} #${e.pr} ${e.path}:${e.line}: ${r.v}${e.fixed_in && r.commit && r.commit !== '-' ? ' in ' + e.fixed_in : ''}`);
+    console.log(`${short(r.id)} ${where_(e)} ${at(e)}: ${r.v}${e.fixed_in && r.commit && r.commit !== '-' ? ' in ' + e.fixed_in : ''}`);
   }
   console.log(`${rows.length} decision(s) recorded`);
 }
@@ -210,7 +264,7 @@ function verdict() {
   if (opt.commit && opt.commit !== true) e.fixed_in = opt.commit;
   if (opt.note && opt.note !== true) e.note = opt.note;
   saveLedger(ledger);
-  console.log(`${short(id)} #${e.pr} ${e.path}:${e.line}: ${v}${e.fixed_in ? ' in ' + e.fixed_in : ''}`);
+  console.log(`${short(id)} ${where_(e)} ${at(e)}: ${v}${e.fixed_in ? ' in ' + e.fixed_in : ''}`);
 }
 
 function reportEntries(dir) {
@@ -233,9 +287,9 @@ function worksheet() {
   const lines = [];
   for (const [id, e] of rows) {
     const tp = String(e.path || '').replace(/\\/g, '/');
-    const hit = reports.find((r) => (tp.endsWith(r.file) || r.file.endsWith(tp)) && Math.abs((e.line || 0) - r.line) <= 15);
+    const hit = tp && reports.find((r) => (tp.endsWith(r.file) || r.file.endsWith(tp)) && Math.abs((e.line || 0) - r.line) <= 15);
     if (hit) withHint++;
-    lines.push(`| ${short(id)} | #${e.pr} | \`${tp}:${e.line}\` | ${e.author}${e.bot ? '' : ' (human)'} | ${e.status} | ${e.verdict} | ${firstSentence(e.body, 160).replace(/\|/g, '/')} | ${hit ? `${hit.report} ${hit.id}` : ''} |`);
+    lines.push(`| ${short(id)} | ${where_(e)} | \`${at(e)}\` | ${e.author}${e.bot ? '' : ' (human)'} | ${e.status} | ${e.verdict} | ${firstSentence(e.body, 160).replace(/\|/g, '/')} | ${hit ? `${hit.report} ${hit.id}` : ''} |`);
   }
   console.log(`# Retro worksheet (${today})\n`);
   console.log(`${rows.length} thread(s); ${withHint} have a self-review report entry within 15 lines (likely caught), ${rows.length - withHint} have none (candidate misses).\n`);
@@ -260,7 +314,7 @@ function cases() {
   }
   let made = 0;
   for (const g of groups.values()) {
-    const caseId = `${prefix}${g.pr}-${g.tip.slice(0, 7)}`;
+    const caseId = `${prefix}${g.pr ?? 'manual'}-${g.tip.slice(0, 7)}`;
     const dir = path.join(evals, caseId);
     if (fs.existsSync(dir) && !opt.force) { console.log(`skip ${caseId}: exists (use --force)`); continue; }
     if (!gitOk(['cat-file', '-e', g.tip + '^{commit}'], repoDir)) { console.log(`skip ${caseId}: commit ${g.tip.slice(0, 9)} is not in ${repoDir}`); continue; }
@@ -273,7 +327,7 @@ function cases() {
     const L = [];
     L.push(`Case: ${caseId}`);
     L.push(`Range: ${base}..${g.tip}`);
-    L.push(`Source: review threads on pull request #${g.pr} of ${g.e0.repo || 'the repository'} (${g.e0.branch}), each confirmed in the code and fixed (ledger verdict "fixed"). Rejected threads are listed as comments and are not findings.`);
+    L.push(`Source: ${g.pr != null ? `review threads on pull request #${g.pr} of ${g.e0.repo || 'the repository'} (${g.e0.branch})` : `review comments added by hand on ${g.tip.slice(0, 9)}`}, each confirmed in the code and fixed (ledger verdict "fixed"). Rejected threads are listed as comments and are not findings.`);
     L.push(`Date: ${today}`);
     if (opt.group && opt.group !== true) L.push(`Groups: ${opt.group}`);
     L.push('', 'Findings (one per line: id | path:line | class | the defect, in a sentence):', '');
@@ -294,11 +348,12 @@ function cases() {
 
 switch (cmd) {
   case 'import-md': importMd(); break;
+  case 'add': add(); break;
   case 'ingest': ingest(); break;
   case 'status': status(); break;
   case 'list': list(); break;
   case 'verdict': verdict(); break;
   case 'worksheet': worksheet(); break;
   case 'cases': cases(); break;
-  default: die('usage: threads.mjs import-md|ingest|status|list|verdict|worksheet|cases ... (see the top of the file)');
+  default: die('usage: threads.mjs add|import-md|ingest|status|list|verdict|worksheet|cases ... (see the top of the file)');
 }

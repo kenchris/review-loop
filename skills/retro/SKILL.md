@@ -35,7 +35,7 @@ Take the first option that fits:
 2. **A pointer**: a short line in `REVIEW.md` or a skill that names where to look and when ("on any new reader of stored JSON, check the type before the value").
 3. **A lens or reader change**: only when the class needs a different way of reading (a reader share that left a function unread, a missing reader for a spec).
 4. **A context change**: give the reader the information it lacked (spec text, the caller list, the config) by adding it to the prompt or the registry.
-5. **A `REVIEW.md` class line**: last, and only for a judgement call no check can make. One line: the pattern, an example, how to spot it.
+5. **A `REVIEW.md` class line**: last, and only for a judgement call no check can make. One line: the pattern, an example, how to spot it. Put it in the `REVIEW.md` of the narrowest directory it applies to (or that directory's place in `.review-loop/tree/`), the root file only when it is about the whole repository.
 
 Prefer an existing file over a new one. Keep the always-loaded text short: a document that has to be read in full on every review is read worse.
 

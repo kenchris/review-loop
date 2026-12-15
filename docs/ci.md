@@ -14,7 +14,7 @@ What can run in CI, and what cannot.
 
 ## 2. The gate, as a required check
 
-`review-loop gate <base> <head>` fails unless saved review reports with `Open: 0` cover every commit of `<base>..<head>`, and any required line (`REVIEW.gate`: for example `Casing` for an API surface, `Spec` for code that implements a specification) is stated. It checks that a review was written, not that it was good. Use it as a required status check (branch protection) only if your team commits the reports to the repository, and know that reports name commit ids: a rebase that changes the ids needs a report for the new range.
+`review-loop gate <base> <head>` fails unless saved review reports with `Open: 0` cover every commit of `<base>..<head>` (a commit that only changes `*.md`, `score.tsv` or `threads-ledger.json` in the reports folder is left out, since a report for it would need a commit of its own), and any required line (`REVIEW.gate`: for example `Casing` for an API surface, `Spec` for code that implements a specification) is stated. It checks that a review was written, not that it was good. Use it as a required status check (branch protection) only if your team commits the reports to the repository, and know that reports name commit ids: a rebase that changes the ids needs a report for the new range.
 
 ## 3. The threads of a round, on a schedule (optional)
 
@@ -29,4 +29,4 @@ Notes that matter:
 - `actions/checkout` needs `fetch-depth: 0`, so the base and the head are both there.
 - Use the pull request's head commit (`github.event.pull_request.head.sha`), not the merge commit, as `<head>`.
 - Pin review-loop to a tag (the example uses `v0.6.0`). Do not run an unpinned clone in a check that can fail a pull request.
-- Anything specific to your code (sweeps, required lines, the specs you implement) lives in your repository: `REVIEW.sweeps`, `REVIEW.gate`, `REVIEW.md`. `review-loop` finds them at the repository root.
+- Anything specific to your code (sweeps, required lines, the specs you implement) lives in your repository: `REVIEW.sweeps`, `REVIEW.gate`, `REVIEW.md`. `review-loop` finds them at the repository root, and a `REVIEW.gate` or `REVIEW.md` in a subdirectory applies below it. Files in a private `.review-loop/` folder aren't in the checkout, so CI never sees them.

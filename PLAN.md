@@ -19,7 +19,7 @@ A small set of coding-agent skills (the SKILL.md format: Claude Code, VS Code, a
 ## Order
 
 1. `pre-pr-review`: lenses, mechanical sweeps, verify-before-report, severity and vote, cycle cap, report format. (done in this commit)
-2. `review-eval`: eval-set format (finding, commit before the fix, where the bug is), a blind-run setup, a recorder and a recall and noise report. (done)
+2. `review-eval`: eval-set format (finding, commit before the fix, where the bug is), a blind-run setup, a recorder and a recall and noise report. (done, with healthy cases and `eval find` for cases from the git history. Plain `/review-eval` is a guided flow. Open: moving the eval scripts from bash to Node)
 3. `triage`: read each undecided review thread against the code, propose a verdict with the evidence, record the confirmed ones in one call (`threads verdict --batch`). (done: it proposes and records verdicts; grouping by class and a fixed-class pass are still open)
 4. `sweeps`: a skill of its own for growing the sweep files (the script and the first sweep files ship with `pre-pr-review` already; the gate and score scripts too).
 5. `explain-slice`: an up-to-date explainer for a module, so reading diffs is not the only way to learn the code.

@@ -17,7 +17,7 @@ If a case has been used to write a lens line, the case is no longer a fair test 
 
 ## Recall without noise is meaningless
 
-A reviewer that reports forty findings per change has high recall and costs the author a day. Count extras: confirm each in the code, mark it real or rejected, and report noise next to recall. Run the reviewer on changes known to be clean too (a commit that only renames, a docs fix) and count what it reports; each report there is noise by construction.
+A reviewer that reports forty findings per change has high recall and costs the author a day. Count extras: confirm each in the code, mark it real or rejected, and report noise next to recall. Run the reviewer on healthy cases too (`eval-case.sh new --healthy`): ordinary changes with no known bug, like the buggy ones in size and area. A set of renames and docs fixes is too easy to stay quiet on. Still confirm each comment in the code, since a change with no known bug can have an unknown one. The report keeps the two numbers apart: the noise percentage covers the cases with findings, and healthy cases get rejected comments per change.
 
 ## Partial credit
 

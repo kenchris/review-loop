@@ -8,9 +8,18 @@
 //   --author         only pull requests opened by this login (default: all)
 //   --out            output file (default threads.jsonl)
 //   --all-threads    include resolved threads (default: unresolved and outdated ones only)
+//   --no-top-level   leave out the top-level comments (see below)
 //   --response-file  test mode: read the pull request list and the thread nodes from a JSON file of the shape
-//                    { "pulls": [ <REST pull objects> ], "threads": { "<number>": [ <GraphQL reviewThreads nodes> ] } }
+//                    { "pulls": [ <REST pull objects> ], "threads": { "<number>": [ <GraphQL reviewThreads nodes> ] },
+//                      "toplevel": { "<number>": { "comments": [...], "reviews": [...], "commits": [...] } } }
 //                    instead of calling GitHub
+//
+// Besides the threads on lines of code it exports the top-level comments, where pushback about the change as a whole usually
+// goes: the text of each submitted review ("Request changes: split this up") and each comment in the conversation. Each one
+// becomes a thread of its own with an empty path and kind "review" or "conversation". Left out: empty review bodies, comments
+// by the pull request's author (mostly answers), and bots (their summaries say what they already said on the lines).
+// A review names the commit it was made on. A conversation comment does not, so commit_reviewed is the last commit of the
+// pull request dated before the comment: a good guess, wrong after a rebase that rewrote the dates.
 //
 // The token is $GH_TOKEN or $GITHUB_TOKEN, else the one git already holds for github.com (`git credential fill`); no gh CLI is needed.
 // Behind a proxy set HTTPS_PROXY (and NO_PROXY): Node's own fetch ignores proxy settings, so this script tunnels through the proxy itself.
@@ -20,9 +29,7 @@
 //     start_line, commit_reviewed, author, created_at, body, comments: [ { id, author, body, created_at, commit } ] }
 // commit_reviewed is the commit the first comment was written on (originalCommit): the code the reviewer saw.
 import fs from 'node:fs';
-import https from 'node:https';
-import http from 'node:http';
-import tls from 'node:tls';
+import { request, viaProxy } from './https-request.mjs';
 import { execFileSync } from 'node:child_process';
 
 const argv = process.argv.slice(2);
@@ -49,47 +56,6 @@ function token() {
     if (line) { log('token: from git credential fill'); return line.slice('password='.length).trim(); }
   } catch { /* fall through */ }
   return die('no GitHub token: set GH_TOKEN, or sign in so that git credential fill returns one', 1);
-}
-
-function viaProxy(host) {
-  const p = process.env.HTTPS_PROXY || process.env.https_proxy;
-  if (!p) return null;
-  const no = (process.env.NO_PROXY || process.env.no_proxy || '').split(',').map((s) => s.trim().replace(/^\./, '')).filter(Boolean);
-  if (no.some((n) => n === '*' || host === n || host.endsWith('.' + n))) return null;
-  return new URL(p.includes('://') ? p : 'http://' + p);
-}
-
-// One HTTPS request, directly or through an HTTP proxy with CONNECT. Resolves { status, body }.
-function request(method, host, urlPath, headers, payload) {
-  return new Promise((resolve, reject) => {
-    const send = (extra) => {
-      const req = https.request({ host, port: 443, method, path: urlPath, headers: { 'User-Agent': 'review-loop', ...headers }, ...extra }, (res) => {
-        const chunks = [];
-        res.on('data', (c) => chunks.push(c));
-        res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
-      });
-      req.on('error', reject);
-      req.setTimeout(30000, () => req.destroy(new Error(`no answer from ${host} within 30 s ` + (proxy
-        ? `(through the proxy ${proxy.hostname}:${proxy.port}: is it the right one?)`
-        : '(connecting directly: if GitHub needs a proxy here, set HTTPS_PROXY)'))));
-      if (payload) req.write(payload);
-      req.end();
-    };
-    const proxy = viaProxy(host);
-    if (!proxy) { send({}); return; }
-    const connectHeaders = { Host: `${host}:443` };
-    if (proxy.username) connectHeaders['Proxy-Authorization'] = 'Basic ' + Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString('base64');
-    const connect = http.request({ host: proxy.hostname, port: proxy.port || 80, method: 'CONNECT', path: `${host}:443`, headers: connectHeaders });
-    connect.on('connect', (res, socket) => {
-      if (res.statusCode !== 200) { socket.destroy(); reject(new Error(`the proxy answered CONNECT with ${res.statusCode}`)); return; }
-      // The connection comes from the agent's createConnection: the request-level option of that name is ignored when an agent is in use.
-      const agent = new https.Agent({ keepAlive: false });
-      agent.createConnection = () => tls.connect({ socket, servername: host });
-      send({ agent });
-    });
-    connect.on('error', reject);
-    connect.end();
-  });
 }
 
 async function api(method, urlPath, body, tok) {
@@ -126,6 +92,48 @@ const QUERY = `query($owner: String!, $name: String!, $number: Int!, $after: Str
   }
 }`;
 
+const TOP_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      comments(first: 100) { nodes { id body author { login } createdAt } }
+      reviews(first: 100) { nodes { id body state author { login } submittedAt commit { oid } } }
+      commits(last: 100) { nodes { commit { oid committedDate } } }
+    }
+  }
+}`;
+
+async function topLevelOf(number, tok) {
+  const res = await api('POST', '/graphql', { query: TOP_QUERY, variables: { owner, name, number } }, tok);
+  if (res.errors) throw new Error('GraphQL: ' + JSON.stringify(res.errors));
+  const pr = res.data.repository.pullRequest;
+  return { comments: pr.comments.nodes, reviews: pr.reviews.nodes, commits: pr.commits.nodes };
+}
+
+const isBot = (login) => /\[bot\]$|^copilot/i.test(login || '');
+
+// The top-level comments of one pull request as thread lines (see the top of the file for what is left out).
+function topLevelLines(pr, top, base) {
+  const prAuthor = (pr.user || {}).login || '';
+  const commits = (top.commits || []).map((n) => n.commit || n).filter((c) => c && c.oid)
+    .sort((a, b) => String(a.committedDate).localeCompare(String(b.committedDate)));
+  const commitAt = (when) => {
+    let hit = '';
+    for (const c of commits) if (!when || String(c.committedDate) <= String(when)) hit = c.oid;
+    return hit || (commits[0] || {}).oid || '';
+  };
+  const items = [
+    ...(top.reviews || []).map((r) => ({ kind: 'review', id: r.id, body: r.body, author: (r.author || {}).login, at: r.submittedAt, commit: (r.commit || {}).oid || commitAt(r.submittedAt), state: r.state })),
+    ...(top.comments || []).map((c) => ({ kind: 'conversation', id: c.id, body: c.body, author: (c.author || {}).login, at: c.createdAt, commit: commitAt(c.createdAt) })),
+  ];
+  return items
+    .filter((t) => String(t.body || '').trim() && t.author && t.author !== prAuthor && !isBot(t.author))
+    .map((t) => ({
+      ...base, thread_id: t.id, kind: t.kind, status: 'open', path: '', line: null, start_line: null, commit_reviewed: t.commit,
+      author: t.author, created_at: t.at || '', body: t.kind === 'review' && t.state && t.state !== 'COMMENTED' ? `[${t.state}] ${t.body}` : t.body,
+      comments: [{ id: t.id, author: t.author, body: t.body, created_at: t.at || '', commit: t.commit }],
+    }));
+}
+
 async function threadsOf(number, tok) {
   const nodes = [];
   let after = null;
@@ -140,11 +148,12 @@ async function threadsOf(number, tok) {
 }
 
 async function main() {
-  let pulls, threadsFor, tok = null;
+  let pulls, threadsFor, topFor, tok = null;
   if (opt['response-file'] && opt['response-file'] !== true) {
     const fixture = JSON.parse(fs.readFileSync(opt['response-file'], 'utf8').replace(/^﻿/, ''));
     pulls = fixture.pulls || [];
     threadsFor = async (n) => (fixture.threads && fixture.threads[String(n)]) || [];
+    topFor = async (n) => (fixture.toplevel && fixture.toplevel[String(n)]) || {};
   } else {
     const px = viaProxy('api.github.com');
     log(`repository: ${repo}; proxy: ${px ? px.hostname + ':' + (px.port || 80) : 'none (set HTTPS_PROXY if GitHub needs one)'}`);
@@ -152,6 +161,7 @@ async function main() {
     log('asking api.github.com for the open pull requests...');
     pulls = await openPulls(tok);
     threadsFor = (n) => threadsOf(n, tok);
+    topFor = (n) => topLevelOf(n, tok);
   }
   const lines = [];
   const mine = pulls.filter((pr) => !(opt.author && opt.author !== true) || (pr.user || {}).login === opt.author);
@@ -190,7 +200,15 @@ async function main() {
         comments: comments.map((c) => ({ id: c.databaseId, author: (c.author || {}).login || '', body: c.body || '', created_at: c.createdAt || '', commit: commitOf(c) })),
       }));
     }
-    log(`      kept ${lines.length - before} (${opt['all-threads'] ? 'all threads' : 'unresolved and outdated only'})`);
+    let top = 0;
+    if (!opt['no-top-level']) {
+      const base = {
+        repo, pr: pr.number, pr_title: pr.title || '', pr_author: (pr.user || {}).login || '', branch: (pr.head || {}).ref || '',
+        base_ref: (pr.base || {}).ref || '', head_sha: (pr.head || {}).sha || '', base_sha: (pr.base || {}).sha || '',
+      };
+      for (const t of topLevelLines(pr, await topFor(pr.number), base)) { lines.push(JSON.stringify(t)); top++; }
+    }
+    log(`      kept ${lines.length - before - top} (${opt['all-threads'] ? 'all threads' : 'unresolved and outdated only'}), plus ${top} top-level comment(s)`);
   }
   fs.writeFileSync(out, lines.length ? lines.join('\n') + '\n' : '');
   console.log(`${lines.length} thread(s) from ${mine.length} open pull request(s) -> ${out} (${((Date.now() - started) / 1000).toFixed(1)} s)`);
