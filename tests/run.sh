@@ -68,6 +68,10 @@ git commit -q --allow-empty -m empty
 expect "gate: an empty commit is not taken for a report-only one" 1 bash "$pp/review-gate.sh" HEAD~1 HEAD
 mkdir -p reviewsX; echo x > reviewsX/n.md; git add reviewsX; git commit -qm "a folder that only starts like it"
 expect "gate: a folder whose name starts like reviews is not the reports folder" 1 bash "$pp/review-gate.sh" HEAD~1 HEAD
+echo x > reviews/run.sh; git add reviews; git commit -qm "a script among the reports"
+expect "gate: a script in the reports folder still needs a review" 1 bash "$pp/review-gate.sh" HEAD~1 HEAD
+echo x > reviews/score.tsv; echo '{}' > reviews/threads-ledger.json; echo x > "reviews/rév.md"; git add reviews; git commit -qm "scores, ledger, a report with an accent"
+expect "gate: the score log, the ledger and a non-ASCII report name are left out" 0 bash "$pp/review-gate.sh" HEAD~1 HEAD
 # only a reports folder inside the repository, below its top, leaves commits out
 echo y > reviews/s.md; git add reviews; git commit -qm "another report"
 REVIEWS_DIR="$PWD" expect "gate: a reports folder at the top of the repository leaves nothing out" 1 bash "$pp/review-gate.sh" HEAD~1 HEAD

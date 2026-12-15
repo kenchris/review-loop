@@ -20,7 +20,8 @@
 #
 # Report-only commits: a commit that changes nothing but files in the reports folder (when that folder is inside the
 # repository) needs no report of its own, since a report for it would need a commit too, and so on for ever. It is
-# left out and counted; its reports are read like any others.
+# left out and counted; its reports are read like any others. Only the files review-loop keeps there count: *.md, score.tsv
+# and threads-ledger.json. Anything else in that folder, a script for example, needs a review.
 #
 # Waiver: REVIEW_WAIVE="reason" prints the reason and passes. It is a decision for whoever owns the change; say so where the change is handed over.
 set -u
@@ -64,9 +65,12 @@ case "$real_dir" in
     rel="${real_dir#"$real_top"/}/"
     : > "$tmp/kept"
     while read -r c; do
-      files=$(git diff-tree --no-commit-id --name-only -r --root "$c" 2>/dev/null)
-      # Every file under the reports folder (compared as text, not as a pattern).
-      if [ -n "$files" ] && printf '%s\n' "$files" | awk -v p="$rel" 'index($0, p) != 1 { other = 1 } END { exit other }'; then
+      files=$(git -c core.quotePath=false diff-tree --no-commit-id --name-only -r --root "$c" 2>/dev/null)
+      # Every file is one of ours under the reports folder (the folder is compared as text, not as a pattern).
+      if [ -n "$files" ] && printf '%s\n' "$files" | awk -v p="$rel" '
+           { f = substr($0, length(p) + 1) }
+           index($0, p) != 1 || (f !~ /\.md$/ && f != "score.tsv" && f != "threads-ledger.json") { other = 1 }
+           END { exit other }'; then
         reports_only=$((reports_only + 1))
       else
         echo "$c" >> "$tmp/kept"
