@@ -34,7 +34,7 @@ More are planned, see [PLAN.md](PLAN.md).
     ./install.sh --for all    # also ~/.copilot/skills
     ./install.sh --project .  # into a project's .claude/skills (and .github/skills with --for all), shared through its repository
 
-Needs bash and git (written to avoid bash 4 features, tested on bash 5 only). `./install.sh --uninstall` removes what it installed.
+Needs bash and git, and `node` 18 or newer for two things: `review-loop threads` and `review-loop eval find` (the rest is written to avoid bash 4 features, tested on bash 5 only). `./install.sh --uninstall` removes what it installed.
 
 **Windows (PowerShell or cmd):** run `.\install.cmd --for all --add-to-path` (keep the `.\`: another `install.cmd` on your PATH may win without it). Do not run `./install.sh` in PowerShell (Windows opens the file in an editor), and do not run `bash install.sh` when `bash` is WSL's: that installs into the Linux home. `install.cmd` finds the bash of Git for Windows through `git`, not through the PATH, and the `review-loop.cmd` it installs does the same, so `review-loop` works in PowerShell, cmd and VS Code's terminal. Git Bash users can run `./install.sh` as on Linux.
 
@@ -97,6 +97,14 @@ To decide by hand instead: `review-loop threads worksheet` lists what is undecid
 
 [What you get from it](#what-you-get-from-outside-review), and the [full walkthrough](docs/learning-from-reviews.md).
 
+To find out whether a change to the review setup helped, test it on your own past bugs:
+
+    review-loop eval find                                      past fixes and reverts, traced to the change that caused them
+    /review-eval run <case>                                    in the agent: the reviewer, blind, on one of those changes
+    review-loop eval report                                    what it caught, what it missed and how noisy it was
+
+[Measuring the reviewer](docs/measuring-the-reviewer.md) goes through it step by step.
+
 ## What you get from outside review
 
 Without this, the same thing happens every round: a reviewer finds things you missed, you fix them, and the next change gets the same kind of comment. If Copilot or CI review runs on every push, it happens on every push: you fix, you push, and the next round finds something else, which feels like a loop with no end. The aim of this level is fewer findings after each push. The fixes disappear into the pull request and nothing stops the next miss.
@@ -134,6 +142,7 @@ There are two kinds of thing to type, and they run in different places. **Slash 
 | To decide a round's threads without one command each | agent | `/triage [PR numbers]` (after `threads sync`), or `/triage` with pasted comments or a screenshot | a proposed verdict per thread with the evidence; you confirm once; recorded with `review-loop threads verdict --batch` (and `threads add` for pasted ones); nothing is posted or changed |
 | To learn from a round of outside review | agent | `/retro round 26` (after the threads steps below) | ranked proposals for the review setup; nothing is changed until you agree (`--apply` after) |
 | To measure the reviewer | agent | `/review-eval report`, `/review-eval run <case>` | recall and noise per run, from past findings and healthy changes as test cases |
+| Past bugs to test the reviewer on | terminal | `review-loop eval find`, `review-loop eval find --healthy-for <case>` | fixes and reverts in git, each traced to the change that seems to have caused it, or healthy changes like a case; leads to confirm, no model (needs node) |
 | To record and read the scores | terminal | `review-loop score add ...`, `review-loop eval report [run <run>]` | the numbers, and what the latest run caught and missed, line by line |
 
 **A round of outside review, start to finish** (steps 1 to 3 and 5 are terminal commands; step 4 is the only slash command)

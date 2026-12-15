@@ -12,6 +12,7 @@
 #   review-loop gate <base> <ref> [<ref>..]  fail unless review reports cover every commit of <base>..<ref>
 #   review-loop score add|show ...           record and show recall and noise per round
 #   review-loop eval case|blind|record|report ...   the eval set: cases, blind runs, recorded runs, the report
+#   review-loop eval find [--healthy-for <case>]    past bugs for the set, from the fixes and reverts in git; or healthy changes like a case (needs node)
 #   review-loop threads sync|fetch|add|ingest|status|list|verdict|worksheet|cases ...   learn from review threads on GitHub (needs node): fetch
 #                                            (where GitHub is reachable), then a ledger, a retro worksheet and eval cases, offline;
 #                                            fetch/sync --gerrit <host> --query "<search>" read a Gerrit host instead (untested live)
@@ -38,7 +39,7 @@ home="${REVIEW_LOOP_HOME:-$(cd "$(dirname "$self")/.." && pwd)}"
 pp="$home/skills/pre-pr-review/scripts"
 ev="$home/skills/review-eval/scripts"
 
-usage() { sed -n '2,33p' "$self" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,34p' "$self" | sed 's/^# \{0,1\}//'; }
 
 top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 cfg="${REVIEW_LOOP_CONFIG:-${top:+$top/.review-loop.env}}"
@@ -217,7 +218,10 @@ JSON
       blind)  exec bash "$ev/eval-blind.sh" "$@" ;;
       record) exec bash "$ev/eval-record.sh" "$@" ;;
       report) exec bash "$ev/eval-report.sh" "$@" ;;
-      *) echo "usage: review-loop eval case|blind|record|report ..." >&2; exit 2 ;;
+      find)
+        command -v node >/dev/null 2>&1 || { echo "review-loop eval find: node is needed" >&2; exit 2; }
+        exec node "$ev/eval-find.mjs" "$@" ;;
+      *) echo "usage: review-loop eval find|case|blind|record|report ..." >&2; exit 2 ;;
     esac ;;
 
   threads)

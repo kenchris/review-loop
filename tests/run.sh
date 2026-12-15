@@ -140,6 +140,46 @@ contains "eval: recall per 100k tokens (50% over 200000)" "25.0 points per 100k 
 contains "eval: the latest run lists a caught finding with its text" "Found    c1 F1"
 contains "eval: the latest run lists a missed finding" "Missed   c1 F2"
 contains "eval: the counts behind the percentage" "1 of 2 findings caught (a small set: one finding is 50 points)"
+# eval find: from a fix back to the change that brought the bug in
+if command -v node >/dev/null 2>&1; then
+  back="$tmp"; backev="$EVALS_DIR"; newrepo; export EVALS_DIR="$tmp/evals"
+  find_() { node "$ev/eval-find.mjs" "$@"; }
+  mkdir src; printf 'int one() {\n  return 1;\n}\n' > src/a.c; git add .; git commit -qm "Add one"
+  expect "find: a history with no fixes" 0 find_
+  contains "find: says there are none" "0  fixes and reverts looked at"
+  git checkout -qb feature; printf 'int two() {\n  return 3;\n}\n' > src/b.c; git add .; git commit -qm "Add two"
+  printf 'int half() {\n  return 9;\n}\n' > src/c.c; git add .; git commit -qm "Add half"
+  sed -i 's/return 9/return 5/' src/c.c; git commit -qam "Fix half before it lands"
+  ftip="$(git rev-parse HEAD)"; git checkout -q main
+  printf 'int four() {\n  return 4;\n}\n' > src/d.c; git add .; git commit -qm "Add four"; fbase="$(git rev-parse HEAD~1)"; four="$(git rev-parse HEAD)"
+  git merge -q --no-ff -m "Merge pull request #7 from x/feature" -m "Two and half" feature
+  sed -i 's/return 3/return 2/' src/b.c; git commit -qam "Fix two returning three"
+  printf 'int bad() {\n  return 0;\n}\n' > src/e.c; git add .; git commit -qm "Add bad (#8)"; bad="$(git rev-parse HEAD)"
+  git revert --no-edit HEAD >/dev/null
+  echo x >> a.txt; git commit -qam "Fix a typo in the text"
+  expect "find: fixes and reverts" 0 find_
+  contains "find: three looked at, the typo is not a bug" "3  fixes and reverts looked at"
+  contains "find: the counts add up" "0  not traced"
+  contains "find: a bug fixed inside its own merge is left out" "1  fixed inside the change"
+  contains "find: the cause is the whole merged change, with its title" "#7  Two and half"
+  contains "find: the range is the side branch, from where it forked" "eval case new pr-7 $(echo "$fbase" | cut -c1-10) $(echo "$ftip" | cut -c1-10)"
+  contains "find: a revert names its cause" "eval case new pr-8 $(git rev-parse "$bad^" | cut -c1-10) $(echo "$bad" | cut -c1-10)"
+  expect "find: --json" 0 find_ --json
+  if printf '%s' "$out" | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); process.exit(j.fixes===3&&j.candidates.length===2&&j.fixed_before_landing===1?0:1)'; then pass; else fail "find: --json has the same counts"; fi
+  expect "find: the suggested case can be made" 0 bash "$ev/eval-case.sh" new pr-7 "$fbase" "$ftip"
+  expect "find: again" 0 find_
+  contains "find: says what is in the set already" "already case pr-7"
+  expect "find: healthy changes like a case" 0 find_ --healthy-for pr-7
+  contains "find: suggests the change nobody had to fix" "eval case new --healthy sha-$(echo "$four" | cut -c1-9)"
+  if printf '%s' "$out" | grep -q "new --healthy pr-8"; then fail "find: a reverted change is not healthy"; else pass; fi
+  expect "find: an unknown case" 2 find_ --healthy-for nope
+  expect "find: an unknown ref" 2 find_ --branch nope
+  expect "find: a bad limit" 2 find_ --limit many
+  expect "find: through review-loop" 0 bash "$rl" eval find --limit 1
+  contains "find: --limit, and says there are more" "1  fixes and reverts looked at (there are more: --limit)"
+  if [ -z "$(git status --porcelain | grep -v evals)" ]; then pass; else fail "find: changes nothing"; fi
+  rm -rf "$tmp"; tmp="$back"; export EVALS_DIR="$backev"; cd "$tmp" || exit 1
+else echo "skip: eval find (no node)"; fi
 # healthy cases: noise on a change with no known bug, and a quiet run is a result of its own
 expect "eval: new healthy case" 0 bash "$ev/eval-case.sh" new --healthy h1 HEAD~1 HEAD "PR 7, rename a page"
 expect "eval: second healthy case" 0 bash "$ev/eval-case.sh" new --healthy h2 HEAD~1 HEAD "PR 8"

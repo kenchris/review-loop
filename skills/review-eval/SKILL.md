@@ -38,7 +38,13 @@ Rules for a good case:
 
 `scripts/eval-case.sh new <id> <base> <tip> [source]` creates the file; `eval-case.sh list` lists the cases.
 
-**Healthy cases.** Add changes with no known bug too, about one for each case with findings and of like size, area and age. `eval-case.sh new --healthy <id> <base> <tip> [source]` writes `Kind: healthy` and no findings section. On these, each comment that turns out wrong is noise, which is a fairer measure than the extras on a buggy change. Before calling one healthy, look at the later commits to the same files: a change that was fixed or reverted afterwards is a case with a finding. Write what you looked at on the `Checked:` line. Never tell the reviewer which kind a case is.
+**Finding cases in the history.** `node scripts/eval-find.mjs` (or `review-loop eval find`; needs node, makes no model call) lists fixes and reverts and traces each to the change that seems to have brought the bug in, with the `case new` command for it. `--since`, `--limit` and `--path <dir>` narrow it on a big repository. What it prints is a lead, since blame also points at commits that only moved a line. For each one you want:
+
+1. Read the fix, then the change at its tip and its base. Keep it only if the bug is there at the tip, isn't at the base, and a real caller reaches it. When the first suspect only moved the code, look at the next (the `or:` lines).
+2. Drop what no reviewer could have seen in the diff: an outage, a dependency bump, a revert for product reasons. Skip the changes it marks as large.
+3. Show the owner the list (change, defect in a sentence, the fix) and save what they agree to. Three bugs and three healthy changes are enough for a first run.
+
+**Healthy cases.** Add changes with no known bug too, about one for each case with findings and of like size, area and age. `eval-case.sh new --healthy <id> <base> <tip> [source]` writes `Kind: healthy` and no findings section. On these, each comment that turns out wrong is noise, which is a fairer measure than the extras on a buggy change. `eval-find.mjs --healthy-for <case id>` suggests up to three and lists the later fixes to the same files. Before calling one healthy, look at the later commits to the same files: a change that was fixed or reverted afterwards is a case with a finding. Write what you looked at on the `Checked:` line. Never tell the reviewer which kind a case is.
 
 ## Running a case (the hold-out)
 
