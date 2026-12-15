@@ -135,35 +135,35 @@ expect "score: show" 0 bash "$pp/review-score.sh" show
 contains "score: recall 75%" "recall 75%"
 unset REVIEWS_DIR
 
-# --- eval scripts
+# --- eval scripts (Node)
+if command -v node >/dev/null 2>&1; then
 newrepo; export EVALS_DIR="$tmp/evals"
 echo two >> a.txt; git commit -qam two
-expect "eval: new case" 0 bash "$ev/eval-case.sh" new c1 HEAD~1 HEAD "test"
-expect "eval: the same id twice is refused" 2 bash "$ev/eval-case.sh" new c1 HEAD~1 HEAD
-expect "eval: the tip must descend from the base" 2 bash "$ev/eval-case.sh" new c2 HEAD HEAD~1
+expect "eval: new case" 0 node "$ev/eval-case.mjs" new c1 HEAD~1 HEAD "test"
+expect "eval: the same id twice is refused" 2 node "$ev/eval-case.mjs" new c1 HEAD~1 HEAD
+expect "eval: the tip must descend from the base" 2 node "$ev/eval-case.mjs" new c2 HEAD HEAD~1
 printf 'F1 | a.txt:1 | state | one\nF2 | a.txt:2 | claim | two\n' >> "$EVALS_DIR/c1/case.md"
-expect "eval: list" 0 bash "$ev/eval-case.sh" list
+expect "eval: list" 0 node "$ev/eval-case.mjs" list
 contains "eval: the example line is not counted, the two findings are" "2 findings"
-expect "eval: record a finding" 0 bash "$ev/eval-record.sh" finding v1 c1 F1 found
-expect "eval: a finding that is not in the case is refused" 2 bash "$ev/eval-record.sh" finding v1 c1 F9 found
-expect "eval: record the other as missed" 0 bash "$ev/eval-record.sh" finding v1 c1 F2 missed
-expect "eval: record an extra" 0 bash "$ev/eval-record.sh" extra v1 c1 rejected
-expect "eval: report" 0 bash "$ev/eval-report.sh"
+expect "eval: record a finding" 0 node "$ev/eval-record.mjs" finding v1 c1 F1 found
+expect "eval: a finding that is not in the case is refused" 2 node "$ev/eval-record.mjs" finding v1 c1 F9 found
+expect "eval: record the other as missed" 0 node "$ev/eval-record.mjs" finding v1 c1 F2 missed
+expect "eval: record an extra" 0 node "$ev/eval-record.mjs" extra v1 c1 rejected
+expect "eval: report" 0 node "$ev/eval-report.mjs"
 contains "eval: recall 50%" "recall 50%"
 contains "eval: noise 50% (1 rejected of 2 reported)" "noise 50%"
 contains "eval: recall per class, the found one" "state: recall 100%, found 1/1"
 contains "eval: recall per class, the missed one" "claim: recall 0%, found 0/1"
-if bash "$ev/eval-report.sh" 2>&1 | grep -q '^cost '; then fail "eval: no cost line before a cost is recorded"; else pass; fi
-expect "eval: a cost must be a whole number" 2 bash "$ev/eval-record.sh" cost v1 c1 lots
-expect "eval: record a cost" 0 bash "$ev/eval-record.sh" cost v1 c1 200000 sonnet
-expect "eval: report with a cost" 0 bash "$ev/eval-report.sh"
+if node "$ev/eval-report.mjs" 2>&1 | grep -q '^cost '; then fail "eval: no cost line before a cost is recorded"; else pass; fi
+expect "eval: a cost must be a whole number" 2 node "$ev/eval-record.mjs" cost v1 c1 lots
+expect "eval: record a cost" 0 node "$ev/eval-record.mjs" cost v1 c1 200000 sonnet
+expect "eval: report with a cost" 0 node "$ev/eval-report.mjs"
 contains "eval: tokens per case and the model" "200000 tokens over 1 case(s), 200000 per case (sonnet)"
 contains "eval: recall per 100k tokens (50% over 200000)" "25.0 points per 100k tokens"
 contains "eval: the latest run lists a caught finding with its text" "Found    c1 F1"
 contains "eval: the latest run lists a missed finding" "Missed   c1 F2"
 contains "eval: the counts behind the percentage" "1 of 2 findings caught (a small set: one finding is 50 points)"
 # eval find: from a fix back to the change that brought the bug in
-if command -v node >/dev/null 2>&1; then
   back="$tmp"; backev="$EVALS_DIR"; newrepo; export EVALS_DIR="$tmp/evals"
   find_() { node "$ev/eval-find.mjs" "$@"; }
   mkdir src; printf 'int one() {\n  return 1;\n}\n' > src/a.c; git add .; git commit -qm "Add one"
@@ -189,7 +189,7 @@ if command -v node >/dev/null 2>&1; then
   contains "find: a revert names its cause" "eval case new pr-8 $(git rev-parse "$bad^" | cut -c1-10) $(echo "$bad" | cut -c1-10)"
   expect "find: --json" 0 find_ --json
   if printf '%s' "$out" | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); process.exit(j.fixes===3&&j.candidates.length===2&&j.fixed_before_landing===1?0:1)'; then pass; else fail "find: --json has the same counts"; fi
-  expect "find: the suggested case can be made" 0 bash "$ev/eval-case.sh" new pr-7 "$fbase" "$ftip"
+  expect "find: the suggested case can be made" 0 node "$ev/eval-case.mjs" new pr-7 "$fbase" "$ftip"
   expect "find: again" 0 find_
   contains "find: says what is in the set already" "already case pr-7"
   expect "find: healthy changes like a case" 0 find_ --healthy-for pr-7
@@ -204,23 +204,22 @@ if command -v node >/dev/null 2>&1; then
   contains "find: --limit, and says there are more" "1  fixes and reverts looked at (there are more: --limit)"
   if [ -z "$(git status --porcelain | grep -v evals)" ]; then pass; else fail "find: changes nothing"; fi
   rm -rf "$tmp"; tmp="$back"; export EVALS_DIR="$backev"; cd "$tmp" || exit 1
-else echo "skip: eval find (no node)"; fi
 # healthy cases: noise on a change with no known bug, and a quiet run is a result of its own
-expect "eval: new healthy case" 0 bash "$ev/eval-case.sh" new --healthy h1 HEAD~1 HEAD "PR 7, rename a page"
-expect "eval: second healthy case" 0 bash "$ev/eval-case.sh" new --healthy h2 HEAD~1 HEAD "PR 8"
-expect "eval: list with healthy cases" 0 bash "$ev/eval-case.sh" list
+expect "eval: new healthy case" 0 node "$ev/eval-case.mjs" new --healthy h1 HEAD~1 HEAD "PR 7, rename a page"
+expect "eval: second healthy case" 0 node "$ev/eval-case.mjs" new --healthy h2 HEAD~1 HEAD "PR 8"
+expect "eval: list with healthy cases" 0 node "$ev/eval-case.mjs" list
 contains "eval: list says healthy" "healthy"
-expect "eval: quiet is refused on a case with findings" 2 bash "$ev/eval-record.sh" quiet v2 c1
-expect "eval: a finding is refused on a healthy case" 2 bash "$ev/eval-record.sh" finding v2 h1 F1 missed
-expect "eval: record v2 F1" 0 bash "$ev/eval-record.sh" finding v2 c1 F1 found
-expect "eval: record v2 F2" 0 bash "$ev/eval-record.sh" finding v2 c1 F2 partial
-expect "eval: record quiet" 0 bash "$ev/eval-record.sh" quiet v2 h1
-expect "eval: quiet twice is refused" 2 bash "$ev/eval-record.sh" quiet v2 h1
-expect "eval: an extra after quiet is refused" 2 bash "$ev/eval-record.sh" extra v2 h1 rejected
-for note in "wrong lock claim" "style" "style again"; do expect "eval: noise on a healthy case" 0 bash "$ev/eval-record.sh" extra v2 h2 rejected "$note"; done
-expect "eval: quiet after an extra is refused" 2 bash "$ev/eval-record.sh" quiet v2 h2
-expect "eval: cost of v2" 0 bash "$ev/eval-record.sh" cost v2 c1 100000
-expect "eval: report one run" 0 bash "$ev/eval-report.sh" run v2
+expect "eval: quiet is refused on a case with findings" 2 node "$ev/eval-record.mjs" quiet v2 c1
+expect "eval: a finding is refused on a healthy case" 2 node "$ev/eval-record.mjs" finding v2 h1 F1 missed
+expect "eval: record v2 F1" 0 node "$ev/eval-record.mjs" finding v2 c1 F1 found
+expect "eval: record v2 F2" 0 node "$ev/eval-record.mjs" finding v2 c1 F2 partial
+expect "eval: record quiet" 0 node "$ev/eval-record.mjs" quiet v2 h1
+expect "eval: quiet twice is refused" 2 node "$ev/eval-record.mjs" quiet v2 h1
+expect "eval: an extra after quiet is refused" 2 node "$ev/eval-record.mjs" extra v2 h1 rejected
+for note in "wrong lock claim" "style" "style again"; do expect "eval: noise on a healthy case" 0 node "$ev/eval-record.mjs" extra v2 h2 rejected "$note"; done
+expect "eval: quiet after an extra is refused" 2 node "$ev/eval-record.mjs" quiet v2 h2
+expect "eval: cost of v2" 0 node "$ev/eval-record.mjs" cost v2 c1 100000
+expect "eval: report one run" 0 node "$ev/eval-report.mjs" run v2
 contains "eval: a quiet case is listed with its source" "Quiet    h1  PR 7, rename a page"
 contains "eval: noise is listed with its note" "Noise    h2  wrong lock claim"
 contains "eval: comments per healthy change" "1.5 rejected comments per change, 1 of 2 without any"
@@ -228,41 +227,60 @@ contains "eval: healthy comments stay out of the noise percentage" "noise 0%: 0 
 contains "eval: recall counts a partial as half" "recall 75% (strict 50%): 1 of 2 findings caught, 1 in part"
 contains "eval: quiet rows are not findings in the cost line" "recall 75% = 75.0 points per 100k tokens"
 esc="$(printf '\033')"
-if bash "$ev/eval-report.sh" run v2 | grep -q "$esc"; then fail "eval: no colours in a pipe"; else pass; fi
-if env -u NO_COLOR FORCE_COLOR=1 bash "$ev/eval-report.sh" run v2 | grep -qF "${esc}[32mFound   ${esc}[0m c1 F1"; then pass; else fail "eval: FORCE_COLOR colours the verdict and keeps the columns"; fi
-if NO_COLOR=1 FORCE_COLOR=1 bash "$ev/eval-report.sh" run v2 | grep -q "$esc"; then fail "eval: NO_COLOR wins"; else pass; fi
-if bash "$ev/eval-report.sh" run v2 | grep -q 'v1'; then fail "eval: report run v2 leaves v1 out"; else pass; fi
-expect "eval: an unknown run is refused" 2 bash "$ev/eval-report.sh" run nope
-expect "eval: record v3 quiet on h2" 0 bash "$ev/eval-record.sh" quiet v3 h2
-expect "eval: report with a run of healthy cases only" 0 bash "$ev/eval-report.sh" run v3
+if node "$ev/eval-report.mjs" run v2 | grep -q "$esc"; then fail "eval: no colours in a pipe"; else pass; fi
+if env -u NO_COLOR FORCE_COLOR=1 node "$ev/eval-report.mjs" run v2 | grep -qF "${esc}[32mFound   ${esc}[0m c1 F1"; then pass; else fail "eval: FORCE_COLOR colours the verdict and keeps the columns"; fi
+if NO_COLOR=1 FORCE_COLOR=1 node "$ev/eval-report.mjs" run v2 | grep -q "$esc"; then fail "eval: NO_COLOR wins"; else pass; fi
+if node "$ev/eval-report.mjs" run v2 | grep -q 'v1'; then fail "eval: report run v2 leaves v1 out"; else pass; fi
+expect "eval: an unknown run is refused" 2 node "$ev/eval-report.mjs" run nope
+expect "eval: record v3 quiet on h2" 0 node "$ev/eval-record.mjs" quiet v3 h2
+expect "eval: report with a run of healthy cases only" 0 node "$ev/eval-report.mjs" run v3
 contains "eval: a run with no findings has no recall, only the healthy line" "0.0 rejected comments per change, 1 of 1 without any"
-expect "eval: diff v1 v2" 0 bash "$ev/eval-report.sh" diff v1 v2
+expect "eval: diff v1 v2" 0 node "$ev/eval-report.mjs" diff v1 v2
 contains "eval: diff shows the changed finding" "c1 F2: missed -> partial"
-expect "eval: diff v2 v3" 0 bash "$ev/eval-report.sh" diff v2 v3
+expect "eval: diff v2 v3" 0 node "$ev/eval-report.mjs" diff v2 v3
 contains "eval: diff shows a healthy case that went quiet" "h2 (healthy): 3 rejected -> quiet"
 printf '# R\n- keep this\n- drop this case:c1\n' > "$tmp/REVIEW.md"
-REVIEW_FILE="$tmp/REVIEW.md" expect "eval: blind checkout" 0 bash "$ev/eval-blind.sh" c1 "$tmp/blind"
+REVIEW_FILE="$tmp/REVIEW.md" expect "eval: blind checkout" 0 node "$ev/eval-blind.mjs" c1 "$tmp/blind"
 if [ -f "$tmp/blind/REVIEW.md" ] && grep -q "keep this" "$tmp/blind/REVIEW.md" && ! grep -q "drop this" "$tmp/blind/REVIEW.md" && [ ! -e "$tmp/blind/evals" ]; then pass; else fail "eval: the blind REVIEW.md keeps the other lines, drops the case's, and has no evals dir"; fi
 # --reuse: the same worktree moved to the case's tip again, with what the last reviewer left removed
 echo junk > "$tmp/blind/left-behind.txt"; echo dirty >> "$tmp/blind/a.txt"
-REVIEW_FILE="$tmp/REVIEW.md" expect "eval: an existing dest is refused without --reuse" 2 bash "$ev/eval-blind.sh" c1 "$tmp/blind"
-REVIEW_FILE="$tmp/REVIEW.md" expect "eval: --reuse a blind worktree" 0 bash "$ev/eval-blind.sh" --reuse c1 "$tmp/blind"
+REVIEW_FILE="$tmp/REVIEW.md" expect "eval: an existing dest is refused without --reuse" 2 node "$ev/eval-blind.mjs" c1 "$tmp/blind"
+REVIEW_FILE="$tmp/REVIEW.md" expect "eval: --reuse a blind worktree" 0 node "$ev/eval-blind.mjs" --reuse c1 "$tmp/blind"
 contains "eval: --reuse says so" "reused the worktree"
 if [ ! -e "$tmp/blind/left-behind.txt" ] && ! grep -q dirty "$tmp/blind/a.txt" && grep -q "keep this" "$tmp/blind/REVIEW.md" && [ -f "$tmp/blind/.review-loop/.blind-worktree" ] && [ ! -e "$tmp/blind/evals" ]; then pass; else fail "eval: --reuse removes leftovers, resets tracked files, writes REVIEW.md again and keeps the marker"; fi
 mkdir -p "$tmp/notblind"; echo keep > "$tmp/notblind/x"
-REVIEW_FILE="$tmp/REVIEW.md" expect "eval: --reuse refuses a directory it did not make" 2 bash "$ev/eval-blind.sh" --reuse c1 "$tmp/notblind"
+REVIEW_FILE="$tmp/REVIEW.md" expect "eval: --reuse refuses a directory it did not make" 2 node "$ev/eval-blind.mjs" --reuse c1 "$tmp/notblind"
 if [ -f "$tmp/notblind/x" ]; then pass; else fail "eval: --reuse leaves a foreign directory alone"; fi
 rm -rf "$tmp/notblind"
 git worktree remove --force "$tmp/blind" 2>/dev/null
-REVIEW_FILE="$tmp/REVIEW.md" expect "eval: --reuse with no dest yet makes one" 0 bash "$ev/eval-blind.sh" --reuse c1 "$tmp/blind"
+REVIEW_FILE="$tmp/REVIEW.md" expect "eval: --reuse with no dest yet makes one" 0 node "$ev/eval-blind.mjs" --reuse c1 "$tmp/blind"
 git worktree remove --force "$tmp/blind" 2>/dev/null
 # archive mode, and a group tag in a case
 printf 'Groups: g1\n' >> "$EVALS_DIR/c1/case.md"
 printf '# R\n- keep this\n- drop one case:c1\n- drop two case:g1\n- keep three case:c10\n' > "$tmp/REVIEW.md"
-REVIEW_FILE="$tmp/REVIEW.md" expect "eval: archive blind export" 0 bash "$ev/eval-blind.sh" --archive c1 "$tmp/arch"
+REVIEW_FILE="$tmp/REVIEW.md" expect "eval: archive blind export" 0 node "$ev/eval-blind.mjs" --archive c1 "$tmp/arch"
 if [ -f "$tmp/arch/range.diff" ] && [ -f "$tmp/arch/changed-files.txt" ] && [ -f "$tmp/arch/_skill/SKILL.md" ] && [ -f "$tmp/arch/_sweep-hits.txt" ] && [ ! -e "$tmp/arch/.git" ] && [ ! -e "$tmp/arch/evals" ]; then pass; else fail "eval: an archive has the patch, the file list, the skill text and the sweep hits, and no history"; fi
 if grep -q "keep this" "$tmp/arch/REVIEW.md" && grep -q "keep three" "$tmp/arch/REVIEW.md" && ! grep -q "drop one" "$tmp/arch/REVIEW.md" && ! grep -q "drop two" "$tmp/arch/REVIEW.md"; then pass; else fail "eval: case tags and group tags are dropped, a longer id that merely starts with the case id (c10) is kept"; fi
 unset EVALS_DIR
+# everything the eval scripts print, return and write over a fixed set of steps (first recorded from their bash versions)
+expect "eval: the same as recorded in tests/eval-golden.txt" 0 node "$here/tests/eval-golden.mjs"
+# through the command: notes and sources are text, also when they look like a path (Git Bash would rewrite /api/x for node)
+newrepo; echo two >> a.txt; git commit -qam two
+expect "eval: case through review-loop" 0 bash "$rl" eval case new c1 HEAD~1 HEAD "/incidents/7"
+echo 'F1 | a.txt:2 | state | two' >> evals/c1/case.md
+expect "eval: record through review-loop" 0 bash "$rl" eval record finding v1 c1 F1 found "/api/x was named"
+expect "eval: extra through review-loop" 0 bash "$rl" eval record extra v1 c1 rejected "/etc:/usr is fine"
+if grep -qF 'Source: /incidents/7' evals/c1/case.md && grep -qF "$(printf 'found\t/api/x was named')" evals/runs.tsv; then pass; else fail "eval: a note that looks like a path stays as typed: $(cat evals/runs.tsv)"; fi
+expect "eval: report through review-loop" 0 bash "$rl" eval report
+contains "eval: the note is in the report" "Noise    c1 extra  /etc:/usr is fine"
+expect "eval: blind through review-loop" 0 bash "$rl" eval blind c1 "$tmp/b1"
+if [ -f "$tmp/b1/a.txt" ]; then pass; else fail "eval: the blind checkout is where it was asked for"; fi
+nonode="$tmp/nonode"; mkdir "$nonode"   # a PATH with the usual tools and no node
+for t in bash git cat dirname readlink pwd env sed tr ls wc; do p="$(command -v "$t")" && printf '#!/bin/sh\nexec "%s" "$@"\n' "$p" > "$nonode/$t" && chmod +x "$nonode/$t"; done
+out="$(PATH="$nonode" "$BASH" "$rl" eval report 2>&1)"; got=$?
+if [ "$got" -eq 2 ]; then pass; else fail "eval: without node it stops with exit 2, got $got: $out"; fi
+contains "eval: and says what is missing" "review-loop eval report: node is needed"
+else echo "skip: eval scripts (no node)"; fi
 
 # --- review threads: the fetcher (PowerShell, test mode) and threads.mjs (Node)
 thr="$here/skills/retro/scripts"
@@ -605,6 +623,7 @@ out="$(cd "$tmp/wt" && env HOME="$home" bash "$rl" rules HEAD~3 HEAD~2 2>&1)"
 contains "private: a worktree finds the main checkout's folder" "private a line"
 git worktree remove --force "$tmp/wt"
 # a blind run gets the merged rules and an empty private folder of its own
+if command -v node >/dev/null 2>&1; then
 mkdir -p .review-loop/evals
 printf -- '- keep me\n- leak case:c1\n' >> .review-loop/tree/comp/a/REVIEW.md
 expect "private: eval case" 0 env HOME="$home" bash "$rl" eval case new c1 HEAD~3 HEAD~2
@@ -614,6 +633,7 @@ if [ -d "$tmp/blind/.review-loop" ]; then pass; else fail "private: a blind work
 (cd "$tmp/blind" && env HOME="$home" bash "$rl" doctor) > "$tmp/blind-doctor" 2>&1
 if grep -q "private folder .*/blind/.review-loop" "$tmp/blind-doctor" && ! grep -q "eval case" "$tmp/blind-doctor"; then pass; else fail "private: inside a blind worktree the main checkout's folder (and its evals) is not used. Got: $(cat "$tmp/blind-doctor")"; fi
 git worktree remove --force "$tmp/blind"
+else echo "skip: private blind run (no node)"; fi
 
 # --- stale rules: a private rule file left behind by a move, a guard that matches nothing
 newrepo

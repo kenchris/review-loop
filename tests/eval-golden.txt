@@ -1,0 +1,1019 @@
+
+=== cases
+$ case 
+  exit 2
+  stdout
+  | usage: eval-case new|list
+$ case nope
+  exit 2
+  stdout
+  | usage: eval-case new|list
+$ case list
+  exit 0
+$ report 
+  exit 0
+  stdout
+  | no runs recorded (<ROOT>/set/runs.tsv)
+$ report run x
+  exit 0
+  stdout
+  | no runs recorded (<ROOT>/set/runs.tsv)
+$ case new a HEAD~1
+  exit 2
+  stdout
+  | usage: eval-case new [--healthy] <id> <base> <tip> [source]
+$ case new --healthy a HEAD~1
+  exit 2
+  stdout
+  | usage: eval-case new [--healthy] <id> <base> <tip> [source]
+$ case new "bad id" HEAD~1 HEAD
+  exit 2
+  stdout
+  | id must be letters, digits, . _ -
+$ case new "" HEAD~1 HEAD
+  exit 2
+  stdout
+  | id must be letters, digits, . _ -
+$ case new a/b HEAD~1 HEAD
+  exit 2
+  stdout
+  | id must be letters, digits, . _ -
+$ case new a nope HEAD
+  exit 128
+$ case new a HEAD~1 nope
+  exit 128
+$ case new a side HEAD
+  exit 2
+  stdout
+  | side is not an ancestor of HEAD
+$ case new pay HEAD~2 HEAD~1 "PR 12, \"quoted\" & $HOME | pipe"
+  exit 0
+  stdout
+  | created <ROOT>/set/pay/case.md (add the findings below the heading, one per line, no leading #)
+file <ROOT>/set/pay/case.md
+  | Case: pay
+  | Range: 130bc1a7832a839d472b0f52a6fe10771555b8e8..89432f9b338548e9e13bf7078a5353003c5b6a69
+  | Source: PR 12, "quoted" & $HOME | pipe
+  | Date: <TODAY>
+  | 
+  | Findings (one per line: id | path:line | class | the defect, in a sentence):
+  | 
+  | # F1 | path/to/file:123 | state | what is wrong and what input or state shows it
+$ case new pay HEAD~2 HEAD~1
+  exit 2
+  stdout
+  | case pay exists
+$ case new x.y-z_1 HEAD~1 HEAD
+  exit 0
+  stdout
+  | created <ROOT>/set/x.y-z_1/case.md (add the findings below the heading, one per line, no leading #)
+$ case new --healthy calm HEAD~1 HEAD "PR 13"
+  exit 0
+  stdout
+  | created <ROOT>/set/calm/case.md (say on the Checked line what you looked at to call it healthy: later fixes, reverts)
+file <ROOT>/set/calm/case.md
+  | Case: calm
+  | Range: 89432f9b338548e9e13bf7078a5353003c5b6a69..fb1dff26fc97e47e6e5e9604d9c3025e263315b5
+  | Source: PR 13
+  | Date: <TODAY>
+  | Kind: healthy
+  | Checked: 
+$ case new --healthy loud HEAD~1 HEAD
+  exit 0
+  stdout
+  | created <ROOT>/set/loud/case.md (say on the Checked line what you looked at to call it healthy: later fixes, reverts)
+$ case list
+  exit 0
+  stdout
+  | 	...	0 findings
+  | calm	89432f9b338548e9e13bf...	healthy
+  | loud	89432f9b338548e9e13bf...	healthy
+  | pay	130bc1a7832a839d472b0...	5 findings
+  | windows	aaaaaaaaaaaaaaaaaaaaa...	healthy
+  | x.y-z_1	89432f9b338548e9e13bf...	1 findings
+
+=== records
+$ record 
+  exit 2
+  stdout
+  | usage: eval-record finding|extra|quiet|cost
+$ record nope v1 pay
+  exit 2
+  stdout
+  | usage: eval-record finding|extra|quiet|cost
+file <ROOT>/set/runs.tsv
+  | date	run	case	finding	verdict	note
+$ report 
+  exit 0
+$ record finding v1 pay F1
+  exit 2
+  stdout
+  | usage: eval-record finding <run> <case> <Fn> found|partial|missed [note]
+$ record finding v1 pay F1 maybe
+  exit 2
+  stdout
+  | verdict is found, partial or missed
+$ record finding v1 pay F9 found
+  exit 2
+  stdout
+  | case pay has no finding F9
+$ record finding v1 pay F found
+  exit 2
+  stdout
+  | case pay has no finding F
+$ record finding v1 nope F1 found
+  exit 2
+  stdout
+  | case nope has no finding F1
+$ record finding v1 calm F1 found
+  exit 2
+  stdout
+  | case calm is healthy, so it has no findings: record quiet, or an extra for each comment
+$ record extra v1 pay
+  exit 2
+  stdout
+  | usage: eval-record extra <run> <case> real|rejected [note]
+$ record extra v1 pay maybe
+  exit 2
+  stdout
+  | verdict is real or rejected
+$ record quiet v1
+  exit 2
+  stdout
+  | usage: eval-record quiet <run> <case> [note]
+$ record quiet v1 pay
+  exit 2
+  stdout
+  | case pay is not a healthy case (no 'Kind: healthy' line): record its findings as missed
+$ record quiet v1 nope
+  exit 2
+  stdout
+  | case nope is not a healthy case (no 'Kind: healthy' line): record its findings as missed
+$ record cost v1 pay
+  exit 2
+  stdout
+  | usage: eval-record cost <run> <case> <tokens> [model] [note]
+$ record cost v1 pay lots
+  exit 2
+  stdout
+  | tokens is a whole number (all readers and the verify step added up)
+$ record cost v1 pay -5
+  exit 2
+  stdout
+  | tokens is a whole number (all readers and the verify step added up)
+$ record cost v1 pay 1.5
+  exit 2
+  stdout
+  | tokens is a whole number (all readers and the verify step added up)
+$ record cost v1 pay ""
+  exit 2
+  stdout
+  | tokens is a whole number (all readers and the verify step added up)
+$ record finding v1 pay F1 found "/api/x & \"this\" \\ that 100%"
+  exit 0
+$ record finding v1 pay F2 missed
+  exit 0
+$ record finding v1 pay F3 partial
+  exit 0
+$ record finding v1 pay F4 missed
+  exit 0
+$ record finding v1 pay F10 missed
+  exit 0
+$ record finding v1 x.y-z_1 F1 missed
+  exit 0
+$ record extra v1 pay rejected "says the lock is missing"
+  exit 0
+$ record extra v1 pay real
+  exit 0
+$ record extra v1 calm rejected naming
+  exit 0
+$ record quiet v1 calm
+  exit 2
+  stdout
+  | run v1 has comments on case calm, so it was not quiet
+$ record quiet v1 loud "nothing at all"
+  exit 0
+$ record quiet v1 loud
+  exit 2
+  stdout
+  | run v1 has case loud as quiet already
+$ record extra v1 loud rejected
+  exit 2
+  stdout
+  | run v1 has case loud as quiet: remove that row from <ROOT>/set/runs.tsv first
+file <ROOT>/set/runs.tsv
+  | date	run	case	finding	verdict	note
+  | <TODAY>	v1	pay	F1	found	/api/x & "this" \ that 100%
+  | <TODAY>	v1	pay	F2	missed	
+  | <TODAY>	v1	pay	F3	partial	
+  | <TODAY>	v1	pay	F4	missed	
+  | <TODAY>	v1	pay	F10	missed	
+  | <TODAY>	v1	x.y-z_1	F1	missed	
+  | <TODAY>	v1	pay	extra	rejected	says the lock is missing
+  | <TODAY>	v1	pay	extra	real	
+  | <TODAY>	v1	calm	extra	rejected	naming
+  | <TODAY>	v1	loud	quiet	quiet	nothing at all
+
+=== reports
+$ report 
+  exit 0
+  stdout
+  | run v1: 6 findings, found 1, partial 1, missed 4, extras real 1 rejected 1
+  |   changes with known bugs:
+  |     Found    pay F1  src/a.c:1  the retry sends a new key | and charges twice
+  |     Missed   pay F2  src/a.c:2  the export drops the last row
+  |     Partial  pay F3  src/deep/b.c:1
+  |     Missed   pay F4  src/deep/b.c:9  no class here
+  |     Missed   pay F10  src/a.c:7  ten
+  |     Missed   x.y-z_1 F1  src/a.c:1  dots in the id
+  |     Noise    pay extra  says the lock is missing
+  |     Real     pay extra
+  |   healthy changes:
+  |     Noise    calm  naming
+  |     Quiet    loud
+  |   recall 25% (strict 17%): 1 of 6 findings caught, 1 in part (a small set: one finding is 17 points)
+  |   noise 25%: 1 of 4 comments rejected
+  |   healthy changes: 0.5 rejected comments per change, 1 of 2 without any
+  |   by class (across the cases):
+  |     state: recall 50%, found 1/2, partial 0
+  |     claim: recall 0%, found 0/2, partial 0
+  |     (no class): recall 25%, found 0/2, partial 1
+$ report nope
+  exit 2
+  stdout
+  | usage: eval-report [run <run> | diff <runA> <runB>]
+$ report run
+  exit 2
+  stdout
+  | usage: eval-report [run <run> | diff <runA> <runB>]
+$ report run nope
+  exit 2
+  stdout
+  | no run nope recorded in <ROOT>/set/runs.tsv
+$ report run v1 v2
+  exit 2
+  stdout
+  | usage: eval-report [run <run> | diff <runA> <runB>]
+$ report diff v1
+  exit 2
+  stdout
+  | usage: eval-report [run <run> | diff <runA> <runB>]
+$ record cost v1 pay 123457 sonnet "a note"
+  exit 0
+$ record cost v1 calm 50000
+  exit 0
+$ record cost v0 pay 0 other
+  exit 0
+file <ROOT>/set/costs.tsv
+  | date	run	case	tokens	model	note
+  | <TODAY>	v1	pay	123457	sonnet	a note
+  | <TODAY>	v1	calm	50000		
+  | <TODAY>	v0	pay	0	other	
+$ report 
+  exit 0
+  stdout
+  | run v1: 6 findings, found 1, partial 1, missed 4, extras real 1 rejected 1
+  |   changes with known bugs:
+  |     Found    pay F1  src/a.c:1  the retry sends a new key | and charges twice
+  |     Missed   pay F2  src/a.c:2  the export drops the last row
+  |     Partial  pay F3  src/deep/b.c:1
+  |     Missed   pay F4  src/deep/b.c:9  no class here
+  |     Missed   pay F10  src/a.c:7  ten
+  |     Missed   x.y-z_1 F1  src/a.c:1  dots in the id
+  |     Noise    pay extra  says the lock is missing
+  |     Real     pay extra
+  |   healthy changes:
+  |     Noise    calm  naming
+  |     Quiet    loud
+  |   recall 25% (strict 17%): 1 of 6 findings caught, 1 in part (a small set: one finding is 17 points)
+  |   noise 25%: 1 of 4 comments rejected
+  |   healthy changes: 0.5 rejected comments per change, 1 of 2 without any
+  |   by class (across the cases):
+  |     state: recall 50%, found 1/2, partial 0
+  |     claim: recall 0%, found 0/2, partial 0
+  |     (no class): recall 25%, found 0/2, partial 1
+  | 
+  | cost v1: 173457 tokens over 2 case(s), 86728 per case (sonnet), recall 25% = 14.4 points per 100k tokens
+  | cost v0: 0 tokens over 1 case(s), 0 per case (other)
+$ record finding "v 2" pay F1 found
+  exit 0
+$ record finding "v 2" pay F2 found
+  exit 0
+$ record finding "v 2" pay F3 missed
+  exit 0
+$ record finding "v 2" pay F4 partial
+  exit 0
+$ record finding "v 2" x.y-z_1 F1 missed
+  exit 0
+$ record quiet "v 2" calm
+  exit 0
+$ record extra "v 2" loud rejected one
+  exit 0
+$ record extra "v 2" loud rejected
+  exit 0
+$ record extra "v 2" loud real "a true one"
+  exit 0
+$ record quiet "v 2" windows
+  exit 0
+$ record cost "v 2" pay 200000 haiku
+  exit 0
+$ report 
+  exit 0
+  stdout
+  | run v1: 6 findings, found 1, partial 1, missed 4, extras real 1 rejected 1
+  |   recall 25% (strict 17%): 1 of 6 findings caught, 1 in part (a small set: one finding is 17 points)
+  |   noise 25%: 1 of 4 comments rejected
+  |   healthy changes: 0.5 rejected comments per change, 1 of 2 without any
+  |     pay: found 1/5, partial 1, extras real 1 rejected 1
+  |     x.y-z_1: found 0/1, partial 0, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     state: recall 50%, found 1/2, partial 0
+  |     claim: recall 0%, found 0/2, partial 0
+  |     (no class): recall 25%, found 0/2, partial 1
+  | run v 2: 5 findings, found 2, partial 1, missed 2, extras real 0 rejected 0
+  |   changes with known bugs:
+  |     Found    pay F1  src/a.c:1  the retry sends a new key | and charges twice
+  |     Found    pay F2  src/a.c:2  the export drops the last row
+  |     Missed   pay F3  src/deep/b.c:1
+  |     Partial  pay F4  src/deep/b.c:9  no class here
+  |     Missed   x.y-z_1 F1  src/a.c:1  dots in the id
+  |   healthy changes:
+  |     Quiet    calm  PR 13
+  |     Noise    loud  one
+  |     Noise    loud
+  |     Real     loud  a true one
+  |     Quiet    windows  a crlf file
+  |   recall 50% (strict 40%): 2 of 5 findings caught, 1 in part (a small set: one finding is 20 points)
+  |   noise 0%: 0 of 3 comments rejected
+  |   healthy changes: 0.7 rejected comments per change, 2 of 3 without any, 1 correct comment(s) there
+  |   by class (across the cases):
+  |     state: recall 100%, found 1/1, partial 0
+  |     claim: recall 50%, found 1/2, partial 0
+  |     (no class): recall 25%, found 0/2, partial 1
+  | 
+  | cost v1: 173457 tokens over 2 case(s), 86728 per case (sonnet), recall 25% = 14.4 points per 100k tokens
+  | cost v0: 0 tokens over 1 case(s), 0 per case (other)
+  | cost v 2: 200000 tokens over 1 case(s), 200000 per case (haiku), recall 50% = 25.0 points per 100k tokens
+$ report run v1
+  exit 0
+  stdout
+  | run v1: 6 findings, found 1, partial 1, missed 4, extras real 1 rejected 1
+  |   changes with known bugs:
+  |     Found    pay F1  src/a.c:1  the retry sends a new key | and charges twice
+  |     Missed   pay F2  src/a.c:2  the export drops the last row
+  |     Partial  pay F3  src/deep/b.c:1
+  |     Missed   pay F4  src/deep/b.c:9  no class here
+  |     Missed   pay F10  src/a.c:7  ten
+  |     Missed   x.y-z_1 F1  src/a.c:1  dots in the id
+  |     Noise    pay extra  says the lock is missing
+  |     Real     pay extra
+  |   healthy changes:
+  |     Noise    calm  naming
+  |     Quiet    loud
+  |   recall 25% (strict 17%): 1 of 6 findings caught, 1 in part (a small set: one finding is 17 points)
+  |   noise 25%: 1 of 4 comments rejected
+  |   healthy changes: 0.5 rejected comments per change, 1 of 2 without any
+  |   by class (across the cases):
+  |     state: recall 50%, found 1/2, partial 0
+  |     claim: recall 0%, found 0/2, partial 0
+  |     (no class): recall 25%, found 0/2, partial 1
+  | 
+  | cost v1: 173457 tokens over 2 case(s), 86728 per case (sonnet), recall 25% = 14.4 points per 100k tokens
+$ FORCE_COLOR=1 report run "v 2"
+  exit 0
+  stdout
+  | run v 2: 5 findings, found 2, partial 1, missed 2, extras real 0 rejected 0
+  |   changes with known bugs:
+  |     <ESC>[32mFound   <ESC>[0m pay F1  src/a.c:1  the retry sends a new key | and charges twice
+  |     <ESC>[32mFound   <ESC>[0m pay F2  src/a.c:2  the export drops the last row
+  |     <ESC>[31mMissed  <ESC>[0m pay F3  src/deep/b.c:1
+  |     <ESC>[33mPartial <ESC>[0m pay F4  src/deep/b.c:9  no class here
+  |     <ESC>[31mMissed  <ESC>[0m x.y-z_1 F1  src/a.c:1  dots in the id
+  |   healthy changes:
+  |     <ESC>[32mQuiet   <ESC>[0m calm  PR 13
+  |     <ESC>[33mNoise   <ESC>[0m loud  one
+  |     <ESC>[33mNoise   <ESC>[0m loud
+  |     <ESC>[32mReal    <ESC>[0m loud  a true one
+  |     <ESC>[32mQuiet   <ESC>[0m windows  a crlf file
+  |   recall 50% (strict 40%): 2 of 5 findings caught, 1 in part (a small set: one finding is 20 points)
+  |   noise 0%: 0 of 3 comments rejected
+  |   healthy changes: 0.7 rejected comments per change, 2 of 3 without any, 1 correct comment(s) there
+  |   by class (across the cases):
+  |     state: recall 100%, found 1/1, partial 0
+  |     claim: recall 50%, found 1/2, partial 0
+  |     (no class): recall 25%, found 0/2, partial 1
+  | 
+  | cost v 2: 200000 tokens over 1 case(s), 200000 per case (haiku), recall 50% = 25.0 points per 100k tokens
+$ FORCE_COLOR=0 report run v1
+  exit 0
+  stdout
+  | run v1: 6 findings, found 1, partial 1, missed 4, extras real 1 rejected 1
+  |   changes with known bugs:
+  |     Found    pay F1  src/a.c:1  the retry sends a new key | and charges twice
+  |     Missed   pay F2  src/a.c:2  the export drops the last row
+  |     Partial  pay F3  src/deep/b.c:1
+  |     Missed   pay F4  src/deep/b.c:9  no class here
+  |     Missed   pay F10  src/a.c:7  ten
+  |     Missed   x.y-z_1 F1  src/a.c:1  dots in the id
+  |     Noise    pay extra  says the lock is missing
+  |     Real     pay extra
+  |   healthy changes:
+  |     Noise    calm  naming
+  |     Quiet    loud
+  |   recall 25% (strict 17%): 1 of 6 findings caught, 1 in part (a small set: one finding is 17 points)
+  |   noise 25%: 1 of 4 comments rejected
+  |   healthy changes: 0.5 rejected comments per change, 1 of 2 without any
+  |   by class (across the cases):
+  |     state: recall 50%, found 1/2, partial 0
+  |     claim: recall 0%, found 0/2, partial 0
+  |     (no class): recall 25%, found 0/2, partial 1
+  | 
+  | cost v1: 173457 tokens over 2 case(s), 86728 per case (sonnet), recall 25% = 14.4 points per 100k tokens
+$ FORCE_COLOR=1 NO_COLOR=1 report run v1
+  exit 0
+  stdout
+  | run v1: 6 findings, found 1, partial 1, missed 4, extras real 1 rejected 1
+  |   changes with known bugs:
+  |     Found    pay F1  src/a.c:1  the retry sends a new key | and charges twice
+  |     Missed   pay F2  src/a.c:2  the export drops the last row
+  |     Partial  pay F3  src/deep/b.c:1
+  |     Missed   pay F4  src/deep/b.c:9  no class here
+  |     Missed   pay F10  src/a.c:7  ten
+  |     Missed   x.y-z_1 F1  src/a.c:1  dots in the id
+  |     Noise    pay extra  says the lock is missing
+  |     Real     pay extra
+  |   healthy changes:
+  |     Noise    calm  naming
+  |     Quiet    loud
+  |   recall 25% (strict 17%): 1 of 6 findings caught, 1 in part (a small set: one finding is 17 points)
+  |   noise 25%: 1 of 4 comments rejected
+  |   healthy changes: 0.5 rejected comments per change, 1 of 2 without any
+  |   by class (across the cases):
+  |     state: recall 50%, found 1/2, partial 0
+  |     claim: recall 0%, found 0/2, partial 0
+  |     (no class): recall 25%, found 0/2, partial 1
+  | 
+  | cost v1: 173457 tokens over 2 case(s), 86728 per case (sonnet), recall 25% = 14.4 points per 100k tokens
+$ report diff v1 "v 2"
+  exit 0
+  stdout
+  | calm (healthy): 1 rejected -> quiet
+  | loud (healthy): quiet -> 2 rejected
+  | pay F2: missed -> found
+  | pay F3: partial -> missed
+  | pay F4: missed -> partial
+  | windows (healthy): (not in v1) -> quiet
+$ report diff "v 2" v1
+  exit 0
+  stdout
+  | calm (healthy): quiet -> 1 rejected
+  | loud (healthy): 2 rejected -> quiet
+  | pay F10: (not in v 2) -> missed
+  | pay F2: found -> missed
+  | pay F3: missed -> partial
+  | pay F4: partial -> missed
+$ report diff v1 v1
+  exit 0
+$ report diff v1 nope
+  exit 0
+$ EVALS_DIR=<ROOT>/eight report 
+  exit 0
+  stdout
+  | run r1: 8 findings, found 1, partial 1, missed 6, extras real 0 rejected 0
+  |   recall 19% (strict 12%): 1 of 8 findings caught, 1 in part (a small set: one finding is 12 points)
+  |   noise 0%: 0 of 2 comments rejected
+  |   healthy changes: 0.2 rejected comments per change, 3 of 4 without any
+  |     c: found 1/8, partial 1, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     k0: recall 33%, found 1/3, partial 0
+  |     k1: recall 17%, found 0/3, partial 1
+  |     k2: recall 0%, found 0/2, partial 0
+  | run r2: 8 findings, found 2, partial 0, missed 6, extras real 0 rejected 0
+  |   recall 25% (strict 25%): 2 of 8 findings caught (a small set: one finding is 12 points)
+  |   noise 0%: 0 of 2 comments rejected
+  |   healthy changes: 0.5 rejected comments per change, 2 of 4 without any
+  |     c: found 2/8, partial 0, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     k0: recall 33%, found 1/3, partial 0
+  |     k1: recall 33%, found 1/3, partial 0
+  |     k2: recall 0%, found 0/2, partial 0
+  | run r3: 8 findings, found 3, partial 1, missed 4, extras real 0 rejected 0
+  |   recall 44% (strict 38%): 3 of 8 findings caught, 1 in part (a small set: one finding is 12 points)
+  |   noise 0%: 0 of 4 comments rejected
+  |   healthy changes: 0.8 rejected comments per change, 1 of 4 without any
+  |     c: found 3/8, partial 1, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     k0: recall 50%, found 1/3, partial 1
+  |     k1: recall 33%, found 1/3, partial 0
+  |     k2: recall 50%, found 1/2, partial 0
+  | run r4: 8 findings, found 4, partial 0, missed 4, extras real 0 rejected 0
+  |   recall 50% (strict 50%): 4 of 8 findings caught (a small set: one finding is 12 points)
+  |   noise 0%: 0 of 4 comments rejected
+  |   healthy changes: 0.0 rejected comments per change, 4 of 4 without any
+  |     c: found 4/8, partial 0, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     k0: recall 67%, found 2/3, partial 0
+  |     k1: recall 33%, found 1/3, partial 0
+  |     k2: recall 50%, found 1/2, partial 0
+  | run r5: 8 findings, found 5, partial 1, missed 2, extras real 0 rejected 0
+  |   recall 69% (strict 62%): 5 of 8 findings caught, 1 in part (a small set: one finding is 12 points)
+  |   noise 0%: 0 of 6 comments rejected
+  |   healthy changes: 0.2 rejected comments per change, 3 of 4 without any
+  |     c: found 5/8, partial 1, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     k0: recall 67%, found 2/3, partial 0
+  |     k1: recall 67%, found 2/3, partial 0
+  |     k2: recall 75%, found 1/2, partial 1
+  | run r6: 8 findings, found 6, partial 0, missed 2, extras real 0 rejected 0
+  |   recall 75% (strict 75%): 6 of 8 findings caught (a small set: one finding is 12 points)
+  |   noise 0%: 0 of 6 comments rejected
+  |   healthy changes: 0.5 rejected comments per change, 2 of 4 without any
+  |     c: found 6/8, partial 0, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     k0: recall 67%, found 2/3, partial 0
+  |     k1: recall 67%, found 2/3, partial 0
+  |     k2: recall 100%, found 2/2, partial 0
+  | run r7: 8 findings, found 7, partial 1, missed 0, extras real 0 rejected 0
+  |   recall 94% (strict 88%): 7 of 8 findings caught, 1 in part (a small set: one finding is 12 points)
+  |   noise 0%: 0 of 8 comments rejected
+  |   healthy changes: 0.8 rejected comments per change, 1 of 4 without any
+  |     c: found 7/8, partial 1, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     k0: recall 100%, found 3/3, partial 0
+  |     k1: recall 83%, found 2/3, partial 1
+  |     k2: recall 100%, found 2/2, partial 0
+  | run r8: 8 findings, found 8, partial 0, missed 0, extras real 0 rejected 0
+  |   changes with known bugs:
+  |     Found    c F1  f:0  t
+  |     Found    c F2  f:1  t
+  |     Found    c F3  f:2  t
+  |     Found    c F4  f:3  t
+  |     Found    c F5  f:4  t
+  |     Found    c F6  f:5  t
+  |     Found    c F7  f:6  t
+  |     Found    c F8  f:7  t
+  |   healthy changes:
+  |     Quiet    h0
+  |     Quiet    h1
+  |     Quiet    h2
+  |     Quiet    h3
+  |   recall 100% (strict 100%): 8 of 8 findings caught (a small set: one finding is 12 points)
+  |   noise 0%: 0 of 8 comments rejected
+  |   healthy changes: 0.0 rejected comments per change, 4 of 4 without any
+  |   by class (across the cases):
+  |     k0: recall 100%, found 3/3, partial 0
+  |     k1: recall 100%, found 3/3, partial 0
+  |     k2: recall 100%, found 2/2, partial 0
+  | 
+  | cost r1: 80000 tokens over 1 case(s), 80000 per case, recall 19% = 23.4 points per 100k tokens
+  | cost r2: 160000 tokens over 1 case(s), 160000 per case, recall 25% = 15.6 points per 100k tokens
+  | cost r3: 240000 tokens over 1 case(s), 240000 per case, recall 44% = 18.2 points per 100k tokens
+  | cost r4: 320000 tokens over 1 case(s), 320000 per case, recall 50% = 15.6 points per 100k tokens
+  | cost r5: 400000 tokens over 1 case(s), 400000 per case, recall 69% = 17.2 points per 100k tokens
+  | cost r6: 480000 tokens over 1 case(s), 480000 per case, recall 75% = 15.6 points per 100k tokens
+  | cost r7: 560000 tokens over 1 case(s), 560000 per case, recall 94% = 16.7 points per 100k tokens
+  | cost r8: 640000 tokens over 1 case(s), 640000 per case, recall 100% = 15.6 points per 100k tokens
+$ EVALS_DIR=<ROOT>/forty report 
+  exit 0
+  stdout
+  | run r1: 40 findings, found 1, partial 1, missed 38, extras real 0 rejected 0
+  |   recall 4% (strict 2%): 1 of 40 findings caught, 1 in part
+  |   noise 0%: 0 of 2 comments rejected
+  |   healthy changes: 0.2 rejected comments per change, 3 of 4 without any
+  |     c: found 1/40, partial 1, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     k0: recall 7%, found 1/14, partial 0
+  |     k1: recall 4%, found 0/13, partial 1
+  |     k2: recall 0%, found 0/13, partial 0
+  | run r2: 40 findings, found 2, partial 0, missed 38, extras real 0 rejected 0
+  |   recall 5% (strict 5%): 2 of 40 findings caught
+  |   noise 0%: 0 of 2 comments rejected
+  |   healthy changes: 0.5 rejected comments per change, 2 of 4 without any
+  |     c: found 2/40, partial 0, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     k0: recall 7%, found 1/14, partial 0
+  |     k1: recall 8%, found 1/13, partial 0
+  |     k2: recall 0%, found 0/13, partial 0
+  | run r3: 40 findings, found 3, partial 1, missed 36, extras real 0 rejected 0
+  |   recall 9% (strict 8%): 3 of 40 findings caught, 1 in part
+  |   noise 0%: 0 of 4 comments rejected
+  |   healthy changes: 0.8 rejected comments per change, 1 of 4 without any
+  |     c: found 3/40, partial 1, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     k0: recall 11%, found 1/14, partial 1
+  |     k1: recall 8%, found 1/13, partial 0
+  |     k2: recall 8%, found 1/13, partial 0
+  | run r4: 40 findings, found 4, partial 0, missed 36, extras real 0 rejected 0
+  |   recall 10% (strict 10%): 4 of 40 findings caught
+  |   noise 0%: 0 of 4 comments rejected
+  |   healthy changes: 0.0 rejected comments per change, 4 of 4 without any
+  |     c: found 4/40, partial 0, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     k0: recall 14%, found 2/14, partial 0
+  |     k1: recall 8%, found 1/13, partial 0
+  |     k2: recall 8%, found 1/13, partial 0
+  | run r5: 40 findings, found 5, partial 1, missed 34, extras real 0 rejected 0
+  |   recall 14% (strict 12%): 5 of 40 findings caught, 1 in part
+  |   noise 0%: 0 of 6 comments rejected
+  |   healthy changes: 0.2 rejected comments per change, 3 of 4 without any
+  |     c: found 5/40, partial 1, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     k0: recall 14%, found 2/14, partial 0
+  |     k1: recall 15%, found 2/13, partial 0
+  |     k2: recall 12%, found 1/13, partial 1
+  | run r6: 40 findings, found 6, partial 0, missed 34, extras real 0 rejected 0
+  |   recall 15% (strict 15%): 6 of 40 findings caught
+  |   noise 0%: 0 of 6 comments rejected
+  |   healthy changes: 0.5 rejected comments per change, 2 of 4 without any
+  |     c: found 6/40, partial 0, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     k0: recall 14%, found 2/14, partial 0
+  |     k1: recall 15%, found 2/13, partial 0
+  |     k2: recall 15%, found 2/13, partial 0
+  | run r7: 40 findings, found 7, partial 1, missed 32, extras real 0 rejected 0
+  |   recall 19% (strict 18%): 7 of 40 findings caught, 1 in part
+  |   noise 0%: 0 of 8 comments rejected
+  |   healthy changes: 0.8 rejected comments per change, 1 of 4 without any
+  |     c: found 7/40, partial 1, extras real 0 rejected 0
+  |   by class (across the cases):
+  |     k0: recall 21%, found 3/14, partial 0
+  |     k1: recall 19%, found 2/13, partial 1
+  |     k2: recall 15%, found 2/13, partial 0
+  | run r8: 40 findings, found 8, partial 0, missed 32, extras real 0 rejected 0
+  |   changes with known bugs:
+  |     Found    c F1  f:0  t
+  |     Found    c F2  f:1  t
+  |     Found    c F3  f:2  t
+  |     Found    c F4  f:3  t
+  |     Found    c F5  f:4  t
+  |     Found    c F6  f:5  t
+  |     Found    c F7  f:6  t
+  |     Found    c F8  f:7  t
+  |     Missed   c F9  f:8  t
+  |     Missed   c F10  f:9  t
+  |     Missed   c F11  f:10  t
+  |     Missed   c F12  f:11  t
+  |     Missed   c F13  f:12  t
+  |     Missed   c F14  f:13  t
+  |     Missed   c F15  f:14  t
+  |     Missed   c F16  f:15  t
+  |     Missed   c F17  f:16  t
+  |     Missed   c F18  f:17  t
+  |     Missed   c F19  f:18  t
+  |     Missed   c F20  f:19  t
+  |     Missed   c F21  f:20  t
+  |     Missed   c F22  f:21  t
+  |     Missed   c F23  f:22  t
+  |     Missed   c F24  f:23  t
+  |     Missed   c F25  f:24  t
+  |     Missed   c F26  f:25  t
+  |     Missed   c F27  f:26  t
+  |     Missed   c F28  f:27  t
+  |     Missed   c F29  f:28  t
+  |     Missed   c F30  f:29  t
+  |     Missed   c F31  f:30  t
+  |     Missed   c F32  f:31  t
+  |     Missed   c F33  f:32  t
+  |     Missed   c F34  f:33  t
+  |     Missed   c F35  f:34  t
+  |     Missed   c F36  f:35  t
+  |     Missed   c F37  f:36  t
+  |     Missed   c F38  f:37  t
+  |     Missed   c F39  f:38  t
+  |     Missed   c F40  f:39  t
+  |   healthy changes:
+  |     Quiet    h0
+  |     Quiet    h1
+  |     Quiet    h2
+  |     Quiet    h3
+  |   recall 20% (strict 20%): 8 of 40 findings caught
+  |   noise 0%: 0 of 8 comments rejected
+  |   healthy changes: 0.0 rejected comments per change, 4 of 4 without any
+  |   by class (across the cases):
+  |     k0: recall 21%, found 3/14, partial 0
+  |     k1: recall 23%, found 3/13, partial 0
+  |     k2: recall 15%, found 2/13, partial 0
+  | 
+  | cost r1: 80000 tokens over 1 case(s), 80000 per case, recall 4% = 4.7 points per 100k tokens
+  | cost r2: 160000 tokens over 1 case(s), 160000 per case, recall 5% = 3.1 points per 100k tokens
+  | cost r3: 240000 tokens over 1 case(s), 240000 per case, recall 9% = 3.6 points per 100k tokens
+  | cost r4: 320000 tokens over 1 case(s), 320000 per case, recall 10% = 3.1 points per 100k tokens
+  | cost r5: 400000 tokens over 1 case(s), 400000 per case, recall 14% = 3.4 points per 100k tokens
+  | cost r6: 480000 tokens over 1 case(s), 480000 per case, recall 15% = 3.1 points per 100k tokens
+  | cost r7: 560000 tokens over 1 case(s), 560000 per case, recall 19% = 3.3 points per 100k tokens
+  | cost r8: 640000 tokens over 1 case(s), 640000 per case, recall 20% = 3.1 points per 100k tokens
+$ EVALS_DIR=<ROOT>/nineteen report run r1
+  exit 0
+  stdout
+  | run r1: 19 findings, found 1, partial 1, missed 17, extras real 0 rejected 1
+  |   changes with known bugs:
+  |     Found    c F1  f:0  t
+  |     Partial  c F2  f:1  t
+  |     Missed   c F3  f:2  t
+  |     Missed   c F4  f:3  t
+  |     Missed   c F5  f:4  t
+  |     Missed   c F6  f:5  t
+  |     Missed   c F7  f:6  t
+  |     Missed   c F8  f:7  t
+  |     Missed   c F9  f:8  t
+  |     Missed   c F10  f:9  t
+  |     Missed   c F11  f:10  t
+  |     Missed   c F12  f:11  t
+  |     Missed   c F13  f:12  t
+  |     Missed   c F14  f:13  t
+  |     Missed   c F15  f:14  t
+  |     Missed   c F16  f:15  t
+  |     Missed   c F17  f:16  t
+  |     Missed   c F18  f:17  t
+  |     Missed   c F19  f:18  t
+  |     Noise    h0 extra
+  |   healthy changes:
+  |     Quiet    h1
+  |     Quiet    h2
+  |     Quiet    h3
+  |   recall 8% (strict 5%): 1 of 19 findings caught, 1 in part (a small set: one finding is 5 points)
+  |   noise 33%: 1 of 3 comments rejected
+  |   healthy changes: 0.0 rejected comments per change, 3 of 3 without any
+  |   by class (across the cases):
+  |     k0: recall 14%, found 1/7, partial 0
+  |     k1: recall 8%, found 0/6, partial 1
+  |     k2: recall 0%, found 0/6, partial 0
+  | 
+  | cost r1: 80000 tokens over 1 case(s), 80000 per case, recall 8% = 9.9 points per 100k tokens
+$ EVALS_DIR=<ROOT>/twenty report run r1
+  exit 0
+  stdout
+  | run r1: 20 findings, found 1, partial 1, missed 18, extras real 0 rejected 1
+  |   changes with known bugs:
+  |     Found    c F1  f:0  t
+  |     Partial  c F2  f:1  t
+  |     Missed   c F3  f:2  t
+  |     Missed   c F4  f:3  t
+  |     Missed   c F5  f:4  t
+  |     Missed   c F6  f:5  t
+  |     Missed   c F7  f:6  t
+  |     Missed   c F8  f:7  t
+  |     Missed   c F9  f:8  t
+  |     Missed   c F10  f:9  t
+  |     Missed   c F11  f:10  t
+  |     Missed   c F12  f:11  t
+  |     Missed   c F13  f:12  t
+  |     Missed   c F14  f:13  t
+  |     Missed   c F15  f:14  t
+  |     Missed   c F16  f:15  t
+  |     Missed   c F17  f:16  t
+  |     Missed   c F18  f:17  t
+  |     Missed   c F19  f:18  t
+  |     Missed   c F20  f:19  t
+  |     Noise    h0 extra
+  |   healthy changes:
+  |     Quiet    h1
+  |     Quiet    h2
+  |     Quiet    h3
+  |   recall 8% (strict 5%): 1 of 20 findings caught, 1 in part
+  |   noise 33%: 1 of 3 comments rejected
+  |   healthy changes: 0.0 rejected comments per change, 3 of 3 without any
+  |   by class (across the cases):
+  |     k0: recall 14%, found 1/7, partial 0
+  |     k1: recall 7%, found 0/7, partial 1
+  |     k2: recall 0%, found 0/6, partial 0
+  | 
+  | cost r1: 80000 tokens over 1 case(s), 80000 per case, recall 8% = 9.4 points per 100k tokens
+
+=== without EVALS_DIR
+$ EVALS_DIR= case new here HEAD~1 HEAD
+  exit 0
+  stdout
+  | created <ROOT>/repo/evals/here/case.md (add the findings below the heading, one per line, no leading #)
+$ EVALS_DIR= case list
+  exit 0
+  stdout
+  | here	89432f9b338548e9e13bf...	0 findings
+$ EVALS_DIR= record cost v1 here 5
+  exit 0
+$ EVALS_DIR= report 
+  exit 0
+  stdout
+  | 
+  | cost v1: 5 tokens over 1 case(s), 5 per case
+$ EVALS_DIR= case list
+  exit 128
+$ EVALS_DIR= record quiet a b
+  exit 128
+
+=== blind
+$ blind 
+  exit 2
+  stdout
+  | usage: eval-blind [--archive | --reuse] <id> <dest>
+$ blind pay
+  exit 2
+  stdout
+  | usage: eval-blind [--archive | --reuse] <id> <dest>
+$ blind nope <ROOT>/blind-x
+  exit 2
+  stdout
+  | no such case: nope
+$ blind --archive pay
+  exit 2
+  stdout
+  | usage: eval-blind [--archive | --reuse] <id> <dest>
+$ blind pay <ROOT>/blind-plain
+  exit 0
+  stdout
+  | Blind review of the change 130bc1a7832a839d472b0f52a6fe10771555b8e8..89432f9b338548e9e13bf7078a5353003c5b6a69, at <ROOT>/blind-plain.
+  | 
+  | Rules for the reviewer:
+  | - Work read-only in <ROOT>/blind-plain. Do not edit, commit or post anything.
+  | - Review the range with the pre-pr-review skill (multipass if you were asked to).
+  | - Do not read anything outside <ROOT>/blind-plain, do not look at history after 89432f9b338548e9e13bf7078a5353003c5b6a69 (no later commits, no other branches, no pull request
+  |   discussion), and do not look for an evals directory.
+  | - Write the report in the pre-pr-review format, and list what you read in full and what you skimmed.
+  stderr
+  | review-rules: no REVIEW.md applies to 130bc1a7832a839d472b0f52a6fe10771555b8e8..89432f9b338548e9e13bf7078a5353003c5b6a69 (the reviewer gets the skills only)
+  | no REVIEW.md applies to the range: the reviewer gets the skills only
+files in <ROOT>/blind-plain
+  | .review-loop/.blind-worktree
+  | evals/old/case.md
+  | src/a.c
+  | src/deep/b.c
+file <ROOT>/blind-plain/REVIEW.md
+  | (not there)
+file <ROOT>/blind-plain/evals
+  | (not there)
+$ blind pay <ROOT>/blind-plain
+  exit 2
+  stdout
+  | <ROOT>/blind-plain exists (--reuse moves a blind worktree made earlier to the new tip)
+$ blind --archive pay <ROOT>/blind-plain
+  exit 2
+  stdout
+  | <ROOT>/blind-plain exists (--reuse moves a blind worktree made earlier to the new tip)
+$ blind pay <ROOT>/blind-rules
+  exit 0
+  stdout
+  | Blind review of the change 130bc1a7832a839d472b0f52a6fe10771555b8e8..89432f9b338548e9e13bf7078a5353003c5b6a69, at <ROOT>/blind-rules.
+  | 
+  | Rules for the reviewer:
+  | - Work read-only in <ROOT>/blind-rules. Do not edit, commit or post anything.
+  | - Review the range with the pre-pr-review skill (multipass if you were asked to).
+  | - Do not read anything outside <ROOT>/blind-rules, do not look at history after 89432f9b338548e9e13bf7078a5353003c5b6a69 (no later commits, no other branches, no pull request
+  |   discussion), and do not look for an evals directory.
+  | - Write the report in the pre-pr-review format, and list what you read in full and what you skimmed.
+  stderr
+  | REVIEW.md: 2 rule file(s) merged, 4 line(s) left out (tags: pay r26 r27)
+file <ROOT>/blind-rules/REVIEW.md
+  | # Review rules for 130bc1a7832a839d472b0f52a6fe10771555b8e8..89432f9b338548e9e13bf7078a5353003c5b6a69
+  | 
+  | From 2 file(s), the whole repository first, then each directory from the top down.
+  | A directory's rules apply to the files under it. Where two disagree, the deeper one wins.
+  | 
+  | ===== REVIEW.md (whole repository) =====
+  | 
+  | # Rules
+  | keep this
+  | case:pay-2 is another case
+  | case:r261 stays
+  | café case:other
+  | x.y: case:xAy-z_1 stays, the dot is a dot
+  | last line, no newline
+  | ===== src/REVIEW.md =====
+  | 
+  | # Source rules
+  | no atoi
+$ blind --reuse x.y-z_1 <ROOT>/blind-rules
+  exit 0
+  stdout
+  | Blind review of the change 89432f9b338548e9e13bf7078a5353003c5b6a69..fb1dff26fc97e47e6e5e9604d9c3025e263315b5, at <ROOT>/blind-rules.
+  | 
+  | Rules for the reviewer:
+  | - Work read-only in <ROOT>/blind-rules. Do not edit, commit or post anything.
+  | - Review the range with the pre-pr-review skill (multipass if you were asked to).
+  | - Do not read anything outside <ROOT>/blind-rules, do not look at history after fb1dff26fc97e47e6e5e9604d9c3025e263315b5 (no later commits, no other branches, no pull request
+  |   discussion), and do not look for an evals directory.
+  | - Write the report in the pre-pr-review format, and list what you read in full and what you skimmed.
+  stderr
+  | reused the worktree at <ROOT>/blind-rules, now at fb1dff26fc97e47e6e5e9604d9c3025e263315b5
+  | REVIEW.md: 1 rule file(s) merged, 0 line(s) left out (tags: x.y-z_1)
+files in <ROOT>/blind-rules
+  | .review-loop/.blind-worktree
+  | REVIEW.md
+  | src/a.c
+  | src/deep/b.c
+file <ROOT>/blind-rules/REVIEW.md
+  | # Review rules for 89432f9b338548e9e13bf7078a5353003c5b6a69..fb1dff26fc97e47e6e5e9604d9c3025e263315b5
+  | 
+  | From 1 file(s), the whole repository first, then each directory from the top down.
+  | A directory's rules apply to the files under it. Where two disagree, the deeper one wins.
+  | 
+  | ===== REVIEW.md (whole repository) =====
+  | 
+  | # Rules
+  | keep this
+  | told by case:pay
+  | case:pay-2 is another case
+  | (case:pay) in brackets
+  | round case:r26, gone
+  | case:r261 stays
+  | café case:other
+  | x.y: case:xAy-z_1 stays, the dot is a dot
+  | last line, no newline
+$ blind --reuse pay <ROOT>/blind-new
+  exit 0
+  stdout
+  | Blind review of the change 130bc1a7832a839d472b0f52a6fe10771555b8e8..89432f9b338548e9e13bf7078a5353003c5b6a69, at <ROOT>/blind-new.
+  | 
+  | Rules for the reviewer:
+  | - Work read-only in <ROOT>/blind-new. Do not edit, commit or post anything.
+  | - Review the range with the pre-pr-review skill (multipass if you were asked to).
+  | - Do not read anything outside <ROOT>/blind-new, do not look at history after 89432f9b338548e9e13bf7078a5353003c5b6a69 (no later commits, no other branches, no pull request
+  |   discussion), and do not look for an evals directory.
+  | - Write the report in the pre-pr-review format, and list what you read in full and what you skimmed.
+  stderr
+  | REVIEW.md: 2 rule file(s) merged, 4 line(s) left out (tags: pay r26 r27)
+files in <ROOT>/blind-new
+  | .review-loop/.blind-worktree
+  | REVIEW.md
+  | evals/old/case.md
+  | src/a.c
+  | src/deep/b.c
+$ blind --reuse pay <ROOT>/blind-mine
+  exit 2
+  stdout
+  | <ROOT>/blind-mine is not a blind worktree made by eval-blind: not reusing it
+$ blind --reuse pay <ROOT>/other
+  exit 2
+  stdout
+  | <ROOT>/other is a worktree of another repository: not reusing it
+$ REVIEW_TREE=<ROOT>/tree blind --archive pay <ROOT>/blind-arch
+  exit 0
+  stdout
+  | Blind review of the change 130bc1a7832a839d472b0f52a6fe10771555b8e8..89432f9b338548e9e13bf7078a5353003c5b6a69, at <ROOT>/blind-arch.
+  | 
+  | Rules for the reviewer:
+  | - Work read-only in <ROOT>/blind-arch. Do not edit, commit or post anything.
+  | - Review the range with the pre-pr-review skill (multipass if you were asked to).
+  | - Do not read anything outside <ROOT>/blind-arch, do not look at history after 89432f9b338548e9e13bf7078a5353003c5b6a69 (no later commits, no other branches, no pull request
+  |   discussion), and do not look for an evals directory.
+  | - Write the report in the pre-pr-review format, and list what you read in full and what you skimmed.
+  stderr
+  | REVIEW.md: 3 rule file(s) merged, 4 line(s) left out (tags: pay r26 r27)
+  | warning: 1 private rule file(s) sit in directories that are gone from the checkout, so they reach no file:
+  |   <ROOT>/tree/gone/REVIEW.md: no tracked directory gone in the checkout
+entries
+  | REVIEW.md
+  | _skill
+  | _sweep-hits.txt
+  | changed-files.txt
+  | range.diff
+  | src
+skill
+  | SKILL.md
+  | classes.md
+file <ROOT>/blind-arch/REVIEW.md
+  | # Review rules for 130bc1a7832a839d472b0f52a6fe10771555b8e8..89432f9b338548e9e13bf7078a5353003c5b6a69
+  | 
+  | From 3 file(s), the whole repository first, then each directory from the top down.
+  | A directory's rules apply to the files under it. Where two disagree, the deeper one wins.
+  | 
+  | ===== REVIEW.md (whole repository) =====
+  | 
+  | # Rules
+  | keep this
+  | case:pay-2 is another case
+  | case:r261 stays
+  | café case:other
+  | x.y: case:xAy-z_1 stays, the dot is a dot
+  | last line, no newline
+  | ===== src/REVIEW.md =====
+  | 
+  | # Source rules
+  | no atoi
+  | 
+  | ===== src/deep/REVIEW.md (private) =====
+  | 
+  | deep rule
+file <ROOT>/blind-arch/range.diff
+  | diff --git a/src/a.c b/src/a.c
+  | index 45144aacb613..ccb746f22516 100644
+  | --- a/src/a.c
+  | +++ b/src/a.c
+  | @@ -1 +1 @@
+  | -int one() { return 1; }
+  | +int one() { return 2; }
+  | diff --git a/src/deep/b.c b/src/deep/b.c
+  | new file mode 100644
+  | index 000000000000..f184b9d7db5b
+  | --- /dev/null
+  | +++ b/src/deep/b.c
+  | @@ -0,0 +1 @@
+  | +int b(char *p) { catch (...) {} return atoi(p); }
+file <ROOT>/blind-arch/changed-files.txt
+  | src/a.c
+  | src/deep/b.c
+file <ROOT>/blind-arch/src/deep/b.c
+  | int b(char *p) { catch (...) {} return atoi(p); }
+sweep hits are there
+  | true
+the repository is as it was
+  | (clean)

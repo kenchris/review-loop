@@ -1,3 +1,5 @@
 * text=auto eol=lf
 *.sh text eol=lf
 *.sweeps text eol=lf
+# recorded output, where trailing whitespace is part of it
+tests/eval-golden.txt -whitespace
