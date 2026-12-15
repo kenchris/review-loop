@@ -133,8 +133,8 @@ There are two kinds of thing to type, and they run in different places. **Slash 
 | The threads of a round, and your decisions | terminal | `review-loop threads fetch / ingest / status / worksheet / verdict` | the export, the ledger and the worksheet (see below); no model |
 | To decide a round's threads without one command each | agent | `/triage [PR numbers]` (after `threads sync`), or `/triage` with pasted comments or a screenshot | a proposed verdict per thread with the evidence; you confirm once; recorded with `review-loop threads verdict --batch` (and `threads add` for pasted ones); nothing is posted or changed |
 | To learn from a round of outside review | agent | `/retro round 26` (after the threads steps below) | ranked proposals for the review setup; nothing is changed until you agree (`--apply` after) |
-| To measure the reviewer | agent | `/review-eval report`, `/review-eval run <case>` | recall and noise per run, from past findings as test cases |
-| To record and read the scores | terminal | `review-loop score add ...`, `review-loop eval report` | the numbers only |
+| To measure the reviewer | agent | `/review-eval report`, `/review-eval run <case>` | recall and noise per run, from past findings and healthy changes as test cases |
+| To record and read the scores | terminal | `review-loop score add ...`, `review-loop eval report [run <run>]` | the numbers, and what the latest run caught and missed, line by line |
 
 **A round of outside review, start to finish** (steps 1 to 3 and 5 are terminal commands; step 4 is the only slash command)
 
