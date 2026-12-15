@@ -109,7 +109,7 @@ Replace `26` with whatever names the round (or give PR numbers, or the path of a
 
     review-loop threads cases --evals evals --repo-dir . --tag
 
-turns the threads you marked `fixed` into eval cases: a commit range and the finding it should contain. Then in the agent `/review-eval` replays the reviewer on those cases and records how many it finds (recall) and how many extra claims were wrong (noise). Use it to check that a change to the review setup helped. It costs allowance and you start it yourself. See [`skills/review-eval/SKILL.md`](../skills/review-eval/SKILL.md).
+turns the threads you marked `fixed` into eval cases: a commit range and the finding it should contain. Then in the agent `/review-eval` replays the reviewer on those cases and records how many it finds (recall) and how many extra claims were wrong (noise). Use it to check that a change to the review setup helped. It costs allowance and you start it yourself. `review-loop eval find` gets more cases from the fixes and reverts in git. [Measuring the reviewer](measuring-the-reviewer.md) has the whole walkthrough.
 
 ## Where things are kept
 
@@ -121,7 +121,7 @@ turns the threads you marked `fixed` into eval cases: a commit range and the fin
 - **A timeout or `connect ETIMEOUT`.** You are behind a proxy that is not in `HTTPS_PROXY`. Set it (the fetch prints the proxy it uses, host and port only) and run again.
 - **Authentication error.** No token found: set `GH_TOKEN`, or sign in to git for github.com. The fetch prints where the token came from.
 - **Nothing new.** Expected on a second run; only unseen threads are added.
-- **No `node`.** Only the `threads` commands need it; everything else is bash and git.
+- **No `node`.** Only the `threads` commands and `eval find` need it; everything else is bash and git.
 
 The fetch has been tested against a recorded response and against a proxy, and has been run once live. Treat the first runs on your repository as the real test.
 
