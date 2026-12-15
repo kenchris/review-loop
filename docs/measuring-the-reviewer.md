@@ -2,7 +2,7 @@
 
 You changed a line in `REVIEW.md`, or switched to a cheaper model. Did the review get better or worse? This guide answers that with your own past bugs: run the reviewer on changes that shipped a bug, without telling it, and count what it catches. Run it on healthy changes too and count what it complains about for no reason.
 
-`/review-eval` in the agent does the reviewing and spends allowance. The `review-loop eval` commands are scripts that call no model. `eval find` needs `node`, the rest need only bash and git.
+`/review-eval` in the agent does the reviewing and spends allowance. The `review-loop eval` commands are scripts that call no model. They need `node` 18 or newer, and `eval blind` needs bash too.
 
 ## The short way
 

@@ -34,7 +34,7 @@ More are planned, see [PLAN.md](PLAN.md).
     ./install.sh --for all    # also ~/.copilot/skills
     ./install.sh --project .  # into a project's .claude/skills (and .github/skills with --for all), shared through its repository
 
-Needs bash and git, and `node` 18 or newer for two things: `review-loop threads` and `review-loop eval find` (the rest is written to avoid bash 4 features, tested on bash 5 only). `./install.sh --uninstall` removes what it installed.
+Needs bash and git, and `node` 18 or newer for two things: `review-loop threads` and `review-loop eval` (the rest is written to avoid bash 4 features, tested on bash 5 only). `./install.sh --uninstall` removes what it installed.
 
 **Windows (PowerShell or cmd):** run `.\install.cmd --for all --add-to-path` (keep the `.\`: another `install.cmd` on your PATH may win without it). Do not run `./install.sh` in PowerShell (Windows opens the file in an editor), and do not run `bash install.sh` when `bash` is WSL's: that installs into the Linux home. `install.cmd` finds the bash of Git for Windows through `git`, not through the PATH, and the `review-loop.cmd` it installs does the same, so `review-loop` works in PowerShell, cmd and VS Code's terminal. Git Bash users can run `./install.sh` as on Linux.
 

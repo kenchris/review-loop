@@ -33,7 +33,7 @@ Drop what cannot apply (no UI code: skip lens 12) and say what was dropped.
   - **Mid (sonnet-class):** ordinary application code, UI, request handlers, storage and config code.
   - **Strongest (opus-class):** a share that touches a guard listed in `REVIEW.md`, concurrency and locking, parsers of untrusted input, handle and process code, cryptography or tokens, and the Spec reader (it must hold a specification and the code at once). Use it for the verification step too.
   - Size raises the tier: a share over about 1,500 changed lines of non-trivial code goes up one level, or is split.
-  - This is a prior, not a finding. The first baseline used the cheapest model everywhere and recalled 37% on code shares; whether a stronger model recalls more, and for what cost, is exactly what `review-eval` measures: run the same cases under a run label per model and compare with `eval-report.sh diff`.
+  - This is a prior, not a finding. The first baseline used the cheapest model everywhere and recalled 37% on code shares; whether a stronger model recalls more, and for what cost, is exactly what `review-eval` measures: run the same cases under a run label per model and compare with `eval-report.mjs diff`.
 - Give each reader a file list, not the whole change: split a big change by directory so no reader has to read thousands of lines.
 - Launch together so they run in parallel, unless the usage allowance is low: then one after another, and stop when the first report shows the extra readers are not finding more.
 

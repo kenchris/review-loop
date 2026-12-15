@@ -17,7 +17,7 @@ If a case has been used to write a lens line, the case is no longer a fair test 
 
 ## Recall without noise is meaningless
 
-A reviewer that reports forty findings per change has high recall and costs the author a day. Count extras: confirm each in the code, mark it real or rejected, and report noise next to recall. Run the reviewer on healthy cases too (`eval-case.sh new --healthy`): ordinary changes with no known bug, like the buggy ones in size and area. A set of renames and docs fixes is too easy to stay quiet on. Still confirm each comment in the code, since a change with no known bug can have an unknown one. The report keeps the two numbers apart: the noise percentage covers the cases with findings, and healthy cases get rejected comments per change.
+A reviewer that reports forty findings per change has high recall and costs the author a day. Count extras: confirm each in the code, mark it real or rejected, and report noise next to recall. Run the reviewer on healthy cases too (`eval-case.mjs new --healthy`): ordinary changes with no known bug, like the buggy ones in size and area. A set of renames and docs fixes is too easy to stay quiet on. Still confirm each comment in the code, since a change with no known bug can have an unknown one. The report keeps the two numbers apart: the noise percentage covers the cases with findings, and healthy cases get rejected comments per change.
 
 ## Partial credit
 
@@ -25,7 +25,7 @@ Count `partial` as half in recall and report the strict number beside it. A part
 
 ## Small numbers
 
-A case has 5 to 15 findings. A single run on one case moves recall by 7 to 20 points; do not read a trend into one run. Compare runs on the same cases, over at least three cases, and look at which findings changed (`eval-report.sh diff`), not at the percentage.
+A case has 5 to 15 findings. A single run on one case moves recall by 7 to 20 points; do not read a trend into one run. Compare runs on the same cases, over at least three cases, and look at which findings changed (`eval-report.mjs diff`), not at the percentage.
 
 ## Stale cases
 

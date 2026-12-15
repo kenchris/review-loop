@@ -11,7 +11,7 @@
 #   review-loop depth <base> <tip>           suggest one reader or multipass, and a model, from the size and kind of the change
 #   review-loop gate <base> <ref> [<ref>..]  fail unless review reports cover every commit of <base>..<ref> (report-only commits left out)
 #   review-loop score add|show ...           record and show recall and noise per round
-#   review-loop eval case|blind|record|report ...   the eval set: cases, blind runs, recorded runs, the report
+#   review-loop eval case|blind|record|report ...   the eval set: cases, blind runs, recorded runs, the report (needs node)
 #   review-loop eval find [--healthy-for <case>]    past bugs for the set, from the fixes and reverts in git; or healthy changes like a case (needs node)
 #   review-loop threads sync|fetch|add|ingest|status|list|verdict|worksheet|cases ...   learn from review threads on GitHub (needs node): fetch
 #                                            (where GitHub is reachable), then a ledger, a retro worksheet and eval cases, offline;
@@ -214,13 +214,14 @@ JSON
     export EVALS_DIR="${EVALS_DIR:-$top/evals}" REVIEW_FILE="${REVIEW_FILE:-$top/REVIEW.md}"
     sub="${1:-}"; [ $# -gt 0 ] && shift
     case "$sub" in
-      case)   exec bash "$ev/eval-case.sh" "$@" ;;
-      blind)  exec bash "$ev/eval-blind.sh" "$@" ;;
-      record) exec bash "$ev/eval-record.sh" "$@" ;;
-      report) exec bash "$ev/eval-report.sh" "$@" ;;
-      find)
-        command -v node >/dev/null 2>&1 || { echo "review-loop eval find: node is needed" >&2; exit 2; }
-        exec node "$ev/eval-find.mjs" "$@" ;;
+      case|blind|record|report|find)
+        command -v node >/dev/null 2>&1 || { echo "review-loop eval $sub: node is needed" >&2; exit 2; }
+        script="$ev/eval-$sub.mjs"
+        # Git Bash turns an argument like /api/x into a Windows path when it starts node. Notes and sources are text, so not for these.
+        case "$sub" in case|record|report)
+          if command -v cygpath >/dev/null 2>&1; then script="$(cygpath -m "$script")"; export MSYS2_ARG_CONV_EXCL='*'; fi ;;
+        esac
+        exec node "$script" "$@" ;;
       *) echo "usage: review-loop eval find|case|blind|record|report ..." >&2; exit 2 ;;
     esac ;;
 
@@ -248,6 +249,7 @@ JSON
     check "bash ${BASH_VERSION%%(*}"      'true'
     check "git"                           'git --version'
     check "awk and sed"                   'awk "BEGIN{}" && sed --version || sed -n 1p /dev/null'
+    command -v node >/dev/null 2>&1 && echo "ok       node $(node --version) (for review-loop eval and threads)" || echo "note     no node: review-loop eval and threads need it, the rest does not"
     skill_found() { # a skill in any folder Claude Code or VS Code reads
       for base in "$HOME/.claude/skills" "$HOME/.copilot/skills" ${top:+"$top/.claude/skills" "$top/.github/skills"}; do
         [ -f "$base/$1/SKILL.md" ] && return 0
@@ -281,7 +283,7 @@ JSON
       check "REVIEW.md ($(echo "${REVIEW_FILE:-$top/REVIEW.md}"))" '[ -f "${REVIEW_FILE:-$top/REVIEW.md}" ]'
       check "REVIEW.sweeps (optional)"    '[ -f "${REVIEW_SWEEPS:-$top/REVIEW.sweeps}" ]'
       check "reports directory"           '[ -d "${REVIEWS_DIR:-$top/reviews}" ]'
-      [ -d "${EVALS_DIR:-$top/evals}" ] && echo "         $(bash "$ev/eval-case.sh" list 2>/dev/null | wc -l | tr -d ' ') eval case(s)"
+      [ -d "${EVALS_DIR:-$top/evals}" ] && echo "         $(ls "${EVALS_DIR:-$top/evals}"/*/case.md 2>/dev/null | wc -l | tr -d ' ') eval case(s)"
     else
       echo "(not inside a git repository: repository checks skipped)"
     fi

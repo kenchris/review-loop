@@ -121,7 +121,7 @@ turns the threads you marked `fixed` into eval cases: a commit range and the fin
 - **A timeout or `connect ETIMEOUT`.** You are behind a proxy that is not in `HTTPS_PROXY`. Set it (the fetch prints the proxy it uses, host and port only) and run again.
 - **Authentication error.** No token found: set `GH_TOKEN`, or sign in to git for github.com. The fetch prints where the token came from.
 - **Nothing new.** Expected on a second run; only unseen threads are added.
-- **No `node`.** Only the `threads` commands and `eval find` need it; everything else is bash and git.
+- **No `node`.** Only the `threads` and `eval` commands need it; everything else is bash and git.
 
 The fetch has been tested against a recorded response and against a proxy, and has been run once live. Treat the first runs on your repository as the real test.
 
