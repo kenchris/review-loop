@@ -217,13 +217,15 @@ function findHealthy(target) {
   const like = changeOf(sha) || die(`${target} is not in ${opt.branch}, or has no parent`);
   const at = position.get(like.landed);
   const newest = mainline[Math.max(0, at - 150)];
-  const log = git('log', '--first-parent', '-m', '--no-renames', '--numstat', '-n', '301', '--format=%x01%H%x02%s%x02', newest);
+  const log = git('log', '--first-parent', '-m', '-M', '--numstat', '-n', '301', '--format=%x01%H%x02%s%x02', newest);
   const around = log.split('\x01').slice(1).map((r) => {
     const [id, subject, stat] = r.split('\x02');
     const files = [], code = [];
     let size = 0;
     for (const l of lines(stat.trim())) {
-      const [plus, minus, f] = l.split('\t');
+      const [plus, minus, name] = l.split('\t');
+      // a rename is "dir/{old => new}/file" or "old => new": keep the new path, and count only the lines it changed
+      const f = name.replace(/\{.* => (.*)\}/, '$1').replace(/^.* => /, '').replace(/\/\//g, '/');
       files.push(f);
       if (!notCode(f)) { code.push(f); size += (Number(plus) || 0) + (Number(minus) || 0); }
     }

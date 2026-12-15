@@ -100,6 +100,7 @@ To decide by hand instead: `review-loop threads worksheet` lists what is undecid
 To find out whether a change to the review setup helped, test it on your own past bugs:
 
     review-loop eval find                                      past fixes and reverts, traced to the change that caused them
+    /review-eval                                               in the agent: builds a small set with you, runs it, says what to do next
     /review-eval run <case>                                    in the agent: the reviewer, blind, on one of those changes
     review-loop eval report                                    what it caught, what it missed and how noisy it was
 
@@ -141,7 +142,7 @@ There are two kinds of thing to type, and they run in different places. **Slash 
 | The threads of a round, and your decisions | terminal | `review-loop threads fetch / ingest / status / worksheet / verdict` | the export, the ledger and the worksheet (see below); no model |
 | To decide a round's threads without one command each | agent | `/triage [PR numbers]` (after `threads sync`), or `/triage` with pasted comments or a screenshot | a proposed verdict per thread with the evidence; you confirm once; recorded with `review-loop threads verdict --batch` (and `threads add` for pasted ones); nothing is posted or changed |
 | To learn from a round of outside review | agent | `/retro round 26` (after the threads steps below) | ranked proposals for the review setup; nothing is changed until you agree (`--apply` after) |
-| To measure the reviewer | agent | `/review-eval report`, `/review-eval run <case>` | recall and noise per run, from past findings and healthy changes as test cases |
+| To measure the reviewer | agent | `/review-eval` (guided: it looks at your set and offers the next step), `/review-eval report`, `/review-eval run <case>` | recall and noise per run, from past findings and healthy changes as test cases |
 | Past bugs to test the reviewer on | terminal | `review-loop eval find`, `review-loop eval find --healthy-for <case>` | fixes and reverts in git, each traced to the change that seems to have caused it, or healthy changes like a case; leads to confirm, no model (needs node) |
 | To record and read the scores | terminal | `review-loop score add ...`, `review-loop eval report [run <run>]` | the numbers, and what the latest run caught and missed, line by line |
 
@@ -153,7 +154,7 @@ There are two kinds of thing to type, and they run in different places. **Slash 
 4. In the agent: `/retro round 26`. It sorts the misses by cause, and proposes the cheapest change that would have caught each: a sweep, a pointer, a lens change, or a deletion. Read the list, say which to apply.
 5. Optional: `review-loop threads cases --evals evals --repo-dir . --tag` turns the threads you verified and fixed into eval cases, and `/review-eval` rescoring shows whether a change helped.
 
-Arguments: `/pre-pr-review [PR number | branch | base..head | stack] [multipass] [--fix]`, `/retro [round | PR numbers | path to the findings] [--apply]`, `/triage [PR numbers | pasted comments | a screenshot]`, `/review-eval [new-case | run <case> | report | diff <runA> <runB>]`.
+Arguments: `/pre-pr-review [PR number | branch | base..head | stack] [multipass] [--fix]`, `/retro [round | PR numbers | path to the findings] [--apply]`, `/triage [PR numbers | pasted comments | a screenshot]`, `/review-eval [nothing: guided | new-case | run <case> | report | diff <runA> <runB>]`.
 
 ## CI (GitHub Actions)
 

@@ -4,6 +4,14 @@ You changed a line in `REVIEW.md`, or switched to a cheaper model. Did the revie
 
 `/review-eval` in the agent does the reviewing and spends allowance. The `review-loop eval` commands are scripts that call no model. `eval find` needs `node`, the rest need only bash and git.
 
+## The short way
+
+    /review-eval
+
+With nothing after it, it looks at what you have and offers the next step. The first time it looks for three past bugs and three healthy changes and shows them to you before it saves any. Then it tells you what a run will cost, if it has an earlier run to go by, and asks before it starts. After a run you get the result and one suggestion for what to do next.
+
+The rest of this page is the same thing step by step, for when you want to do a part yourself.
+
 ## 1. Find past bugs
 
     review-loop eval find
@@ -50,7 +58,7 @@ A reviewer that complains about everything catches every bug. To see that, you n
 
     review-loop eval find --healthy-for pr-1196
 
-This suggests up to three changes of like size, close in time and in the same directories if it can, that no later fix was traced to. It lists later fixes to the same files. Read those before you decide, since a change nobody has fixed yet can still have a bug. It takes around 20 seconds on a repository with a few thousand commits.
+Give it a case, or the tip commit of a change you haven't saved. It suggests up to three changes of like size, close in time and in the same directories if it can, that no later fix was traced to. It lists later fixes to the same files. Read those before you decide, since a change nobody has fixed yet can still have a bug. It takes around 20 seconds on a repository with a few thousand commits.
 
 Save it with the command it prints (`eval case new --healthy ...`) and write on the `Checked:` line what you looked at.
 
@@ -65,7 +73,7 @@ In the agent:
 The reviewer gets the change as it was, without the findings and without rules that were written because of that bug. Each case costs a full review. The agent compares the report with the case and records the result under a label for the run, such as `lenses-v3`. These are the commands it uses, if you want to record by hand:
 
     review-loop eval record finding lenses-v3 pr-1196 F1 found      or partial, or missed
-    review-loop eval record extra lenses-v3 pr-1252 rejected "why"  a comment that was wrong (real if it was right)
+    review-loop eval record extra lenses-v3 pr-1252 rejected "why"  a comment that was wrong or not worth making (real if it was right)
     review-loop eval record quiet lenses-v3 pr-1252                 a healthy change with no comments at all
     review-loop eval record cost lenses-v3 pr-1196 200000 sonnet    tokens used
 

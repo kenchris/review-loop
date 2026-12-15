@@ -133,7 +133,7 @@ ONLY="$only" COLOR="$color" awk -F'\t' '
       if (rep > 0) printf "  noise %.0f%%: %d of %d comments rejected\n", 100 * XJ[r] / rep, XJ[r], rep
       if (H[r] > 0) {
         printf "  healthy changes: %.1f rejected comments per change, %d of %d without any", HJ[r] / H[r], H[r] - HN[r], H[r]
-        if (HR[r] > 0) printf ", %d real bug(s) found there", HR[r]
+        if (HR[r] > 0) printf ", %d correct comment(s) there", HR[r]
         print ""
       }
       if (r != last) for (j = 1; j <= nc[r]; j++) { c = cl[r, j]
