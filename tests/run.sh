@@ -178,6 +178,7 @@ if command -v node >/dev/null 2>&1; then
   sed -i 's/return 3/return 2/' src/b.c; git commit -qam "Fix two returning three"
   printf 'int bad() {\n  return 0;\n}\n' > src/e.c; git add .; git commit -qm "Add bad (#8)"; bad="$(git rev-parse HEAD)"
   git revert --no-edit HEAD >/dev/null
+  git mv src/d.c src/f.c; git commit -qm "Move four"; moved="$(git rev-parse HEAD)"
   echo x >> a.txt; git commit -qam "Fix a typo in the text"
   expect "find: fixes and reverts" 0 find_
   contains "find: three looked at, the typo is not a bug" "3  fixes and reverts looked at"
@@ -194,6 +195,8 @@ if command -v node >/dev/null 2>&1; then
   expect "find: healthy changes like a case" 0 find_ --healthy-for pr-7
   contains "find: suggests the change nobody had to fix" "eval case new --healthy sha-$(echo "$four" | cut -c1-9)"
   if printf '%s' "$out" | grep -q "new --healthy pr-8"; then fail "find: a reverted change is not healthy"; else pass; fi
+  if printf '%s' "$out" | grep -q "new --healthy sha-$(echo "$moved" | cut -c1-9)"; then fail "find: a file that only moved has no changed lines"; else pass; fi
+  expect "find: healthy changes like a commit, before the case is saved" 0 find_ --healthy-for "$ftip"
   expect "find: an unknown case" 2 find_ --healthy-for nope
   expect "find: an unknown ref" 2 find_ --branch nope
   expect "find: a bad limit" 2 find_ --limit many
